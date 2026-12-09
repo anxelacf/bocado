@@ -155,7 +155,7 @@ const M = {
     if (S.settings.gkey) { try { await this.initGoogle(v); return; } catch (e) { console.warn(e); toast('No se pudo cargar Google Maps. Revisa la clave en Ajustes.'); } }
     this.kind = 'leaflet';
     const map = this.map = L.map('map', { zoomControl: false, attributionControl: true }).setView([v.lat, v.lng], v.z);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap' }).addTo(map);
     this.layer = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 44 }).addTo(map);
     map.on('click', e => this.pickCb?.(e.latlng.lat, e.latlng.lng));
     map.on('moveend', () => { const c = map.getCenter(); S.settings.view = { lat: c.lat, lng: c.lng, z: map.getZoom() }; save(); });
