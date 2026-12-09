@@ -25,6 +25,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none}
 #mapwrap{flex:1;position:relative}
 #map{position:absolute;inset:0;background:var(--bg3)}
 .grab{display:none}
+.mapbtn{display:none}
 .top{display:flex;align-items:center;justify-content:space-between;padding:18px 18px 10px}
 .brand{display:flex;gap:12px;align-items:center}
 .logo{width:42px;height:42px}
@@ -35,7 +36,7 @@ svg{width:20px;height:20px;fill:currentColor;flex:none}
 .searchrow{display:flex;gap:8px;padding:4px 18px 10px}
 .search{flex:1;display:flex;align-items:center;gap:8px;background:var(--bg2);border-radius:14px;padding:0 12px;height:46px;color:var(--mute)}
 .search input{border:0;background:transparent;outline:0;flex:1;height:100%;font-size:16px;color:var(--ink)}
-.filter-btn{display:flex;align-items:center;gap:6px;height:46px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:15px}
+.filter-btn{display:flex;align-items:center;gap:6px;height:46px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:15px;white-space:nowrap;flex:none}
 .filter-btn[aria-expanded=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .filter-btn b{background:var(--tom);color:#fff;border-radius:10px;font-size:12px;padding:1px 7px}
 .quick{display:flex;gap:8px;overflow-x:auto;padding:2px 18px 12px;scrollbar-width:none}
@@ -189,7 +190,9 @@ textarea.inp{min-height:80px;resize:vertical}
   .panel{position:fixed;left:0;right:0;bottom:0;width:auto;height:44dvh;border-right:0;border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);transition:height .28s cubic-bezier(.2,.8,.2,1);padding-top:0}
   .panel.full{height:calc(92dvh - var(--sat))}
   .panel.mini{height:150px}
-  .grab{display:flex;justify-content:center;padding:10px 0 0;cursor:grab}
+  .grab{display:flex;justify-content:center;align-items:center;width:100%;min-height:30px;padding:10px 0 4px;border:0;background:none;cursor:pointer;touch-action:none}
+  .top{touch-action:none}
+  body.pfull .mapbtn{display:flex;align-items:center;margin-left:auto;margin-right:4px;height:40px;padding:0 14px;border:0;border-radius:999px;background:var(--tom);color:#fff;font-weight:600;font-size:15px;white-space:nowrap;flex:none}
   .grab span{width:44px;height:5px;border-radius:3px;background:var(--line)}
   .top{padding:6px 16px 6px}.brand h1{font-size:24px}.logo{width:34px;height:34px}
   .searchrow{padding:4px 16px 8px}.quick{padding:2px 16px 10px}

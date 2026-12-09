@@ -595,9 +595,15 @@ $('#locBtn').onclick = () => { if (!navigator.geolocation) return toast('Tu nave
 /* hoja inferior en móvil */
 function setPanel(s) { const p = $('#panel'); p.classList.toggle('full', s === 'full'); p.classList.toggle('mini', s === 'mini'); document.body.classList.toggle('pfull', s === 'full'); document.body.classList.toggle('pmini', s === 'mini'); setTimeout(() => M.invalidate(), 300); }
 const pstate = () => $('#panel').classList.contains('full') ? 'full' : $('#panel').classList.contains('mini') ? 'mini' : 'mid';
-$('#grab').onclick = () => setPanel({ mini: 'mid', mid: 'full', full: 'mini' }[pstate()]);
-let y0 = null; $('#grab').addEventListener('touchstart', e => y0 = e.touches[0].clientY, { passive: true });
-$('#grab').addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Math.abs(dy) < 25) return; const s = pstate(); setPanel(dy < 0 ? (s === 'mini' ? 'mid' : 'full') : (s === 'full' ? 'mid' : 'mini')); e.preventDefault(); });
+const togglePanel = () => { document.activeElement?.blur?.(); setPanel({ mini: 'mid', mid: 'full', full: 'mid' }[pstate()]); };
+$('#grab').onclick = togglePanel;
+$('#mapBtn').onclick = () => { document.activeElement?.blur?.(); setPanel('mid'); };
+let y0 = null;
+for (const el of [$('#grab'), $('.top')]) {
+  el.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener('touchend', e => { if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null; if (Math.abs(dy) < 25) return;
+    e.preventDefault(); document.activeElement?.blur?.(); const s = pstate(); setPanel(dy < 0 ? (s === 'mini' ? 'mid' : 'full') : (s === 'full' ? 'mid' : 'mini')); });
+}
 $('#q').addEventListener('focus', () => { if (innerWidth <= 760) setPanel('full'); });
 
 /* ============ arranque ============ */
