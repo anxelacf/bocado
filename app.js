@@ -28,7 +28,7 @@ const ico = {
 };
 const FORK = '<svg viewBox="0 0 24 24"><path d="M7 2v7.2A2.8 2.8 0 0 0 9 12v10h2V12a2.8 2.8 0 0 0 2-2.8V2h-1.6v7h-1.1V2H8.7v7H7.6V2zm11 0c-1.9 0-3.4 2.5-3.4 6.2v5H17V22h2V2z"/></svg>';
 const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}" style="--c:${c}"><span class="pb">${FORK}</span>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
-const COL = { quiero: '#ffae1a', ido: '#ef3e2a' };
+const COL = { quiero: '#c6f432', ido: '#f3f5ee' };
 
 /* ============ datos ============ */
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
@@ -135,7 +135,7 @@ function renderList() {
   const items = filtered();
   $('#count').textContent = S.places.length ? `${items.length} de ${S.places.length} sitios` : 'Tu mapa de sitios para comer';
   if (!S.places.length) {
-    $('#list').innerHTML = `<div class="empty"><svg viewBox="0 0 120 120"><circle cx="60" cy="64" r="44" fill="var(--bg2)"/><circle cx="60" cy="64" r="30" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/><path d="M60 14c-11 0-19 8-19 18.5C41 46 60 63 60 63s19-17 19-30.5C79 22 71 14 60 14z" fill="#e8442e"/><circle cx="60" cy="32" r="8" fill="#fff"/><rect x="20" y="52" width="4" height="34" rx="2" fill="var(--mute)"/><rect x="96" y="52" width="4" height="34" rx="2" fill="var(--mute)"/></svg><h3>Tu mapa está en blanco</h3><p>Pulsa <b>+</b> para guardar el primer sitio: búscalo por nombre o tócalo en el mapa.</p></div>`;
+    $('#list').innerHTML = `<div class="empty"><svg viewBox="0 0 120 120"><circle cx="60" cy="64" r="44" fill="var(--bg2)"/><circle cx="60" cy="64" r="30" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/><path d="M60 14c-11 0-19 8-19 18.5C41 46 60 63 60 63s19-17 19-30.5C79 22 71 14 60 14z" fill="#c6f432"/><circle cx="60" cy="32" r="8" fill="#0e0f0c"/><rect x="20" y="52" width="4" height="34" rx="2" fill="var(--mute)"/><rect x="96" y="52" width="4" height="34" rx="2" fill="var(--mute)"/></svg><h3>Tu mapa está en blanco</h3><p>Pulsa <b>+</b> para guardar el primer sitio: búscalo por nombre o tócalo en el mapa.</p></div>`;
     return;
   }
   if (!items.length) { $('#list').innerHTML = `<div class="empty"><h3>Nada con estos filtros</h3><p>Prueba a quitar alguno.</p></div>`; return; }
@@ -175,7 +175,7 @@ const M = {
     const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
     this.AME = AdvancedMarkerElement;
     this.kind = 'google';
-    this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: true });
+    this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', colorScheme: 'DARK', disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: true });
     this.map.addListener('click', e => {
       if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); return; }
       if (e.placeId) { e.stop?.(); previewG(e.placeId); }
