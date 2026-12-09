@@ -175,7 +175,10 @@ const M = {
     this.AME = AdvancedMarkerElement;
     this.kind = 'google';
     this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: true });
-    this.map.addListener('click', e => { if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); } });
+    this.map.addListener('click', e => {
+      if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); return; }
+      if (e.placeId) { e.stop?.(); previewG(e.placeId); }
+    });
     this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); });
   },
   el(p) { const d = document.createElement('div'); d.innerHTML = PIN(COL[p.estado] || COL.quiero, p.fav, p.id === selId); return d.firstChild; },
@@ -345,6 +348,22 @@ function applyG(p, d, fillEmpty = true) {
   if (d.photoUris?.[0]) gPhotoCache.set(p.id, d.photoUris[0]);
 }
 
+/* ============ vista previa de un sitio de Google ============ */
+async function previewG(placeId) {
+  const mine = S.places.find(p => p.g?.placeId === placeId); if (mine) return openDetail(mine.id);
+  openDlg('<div class="pad"><p class="muted">Cargando datos de Google…</p></div>');
+  let d; try { d = await gDetails(placeId); } catch (e) { closeDlg(); return toast('No se pudieron cargar los datos de Google'); }
+  const open = isOpenNow(d.g.periods);
+  openDlg(`<div>${d.photoUris[0] ? `<div class="hero" style="background-image:url('${esc(d.photoUris[0])}');height:180px"></div>` : ''}
+    <div class="pad" style="display:grid;gap:10px"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="font-size:24px">${esc(d.name)}</h2><button class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
+    <div class="ginfo">${d.g.rating ? `<span class="gr">★ ${String(d.g.rating).replace('.', ',')}</span><span class="muted">${d.g.count} reseñas</span>` : ''}${d.type ? `<span class="tag">${esc(d.type)}</span>` : ''}${d.precio ? `<span class="tag">${'€'.repeat(d.precio)}</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>
+    <p class="muted" style="margin:0">${esc(d.address)}</p>
+    ${d.g.hours.length ? `<details><summary>Horario</summary><ul>${d.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}
+    ${d.photoUris.length > 1 ? `<div class="gal sm">${d.photoUris.slice(1).map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>` : ''}
+    <div class="actions"><a class="btn ghost" style="display:grid;place-items:center;text-decoration:none" href="${esc(d.g.uri)}" target="_blank" rel="noopener">Ver en Google Maps</a><button class="btn pri" id="gsave">Guardar en Bocado</button></div></div></div>`);
+  $('#gsave').onclick = () => { closeDlg(); const pre = { name: d.name }; applyG(pre, d, true); openForm(null, pre); };
+}
+
 /* ============ visitas / tickets ============ */
 function openVisit(p, vid) {
   const v = vid ? p.visits.find(x => x.id === vid) : { id: uid(), date: today(), total: '', people: 2, items: '', repeat: null, tickets: [] };
@@ -398,8 +417,8 @@ function openRec(p, rid) {
 
 /* ============ alta / edición ============ */
 let D = null; // borrador del formulario
-function openForm(id) {
-  const base = id ? byId(id) : fixPlace({});
+function openForm(id, preset) {
+  const base = id ? byId(id) : fixPlace(preset || {});
   D = JSON.parse(JSON.stringify(base)); D._new = !id; D._gphoto = null; D._results = null;
   drawForm();
 }
