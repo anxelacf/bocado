@@ -73,6 +73,15 @@ svg{width:20px;height:20px;fill:currentColor;flex:none}
 .fab svg{width:30px;height:30px}
 .pill-btn{height:50px;padding:0 18px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);font-weight:600;display:flex;align-items:center;gap:8px;box-shadow:var(--sh)}
 .pill-btn svg{color:var(--saf)}
+.gcats{position:absolute;left:0;right:62px;top:calc(12px + var(--sat));z-index:450;display:flex;gap:8px;overflow-x:auto;padding:2px 12px 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.gcats::-webkit-scrollbar{display:none}
+.gcat{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px 0 11px;border-radius:999px;border:0;background:var(--bg);color:var(--ink);font:500 14px/1 Inter,system-ui,sans-serif;box-shadow:0 1px 4px rgba(29,26,38,.22);white-space:nowrap;cursor:pointer}
+.gcat.on{background:var(--ink);color:var(--bg)}
+.gzone{position:absolute;left:50%;top:calc(60px + var(--sat));transform:translateX(-50%);z-index:450;border:0;border-radius:999px;background:var(--bg);color:var(--tom);font-weight:600;font-size:14px;padding:9px 16px;box-shadow:var(--sh);white-space:nowrap}
+.gpin{display:flex;align-items:center;gap:4px;max-width:170px;padding:3px 9px 3px 4px;border-radius:999px;background:#fff;color:#1d1a26;box-shadow:0 1px 5px rgba(0,0,0,.3);font:500 12px/1.2 Inter,system-ui,sans-serif;transform:translateY(50%)}
+.gpin .ge{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff3d6;font-size:14px}
+.gpin b{color:#b06d00;font-weight:600}
+.gpin .gn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pick-hint{position:absolute;left:50%;top:calc(16px + var(--sat));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 10px 10px 16px;border-radius:999px;z-index:600;display:flex;gap:10px;align-items:center;box-shadow:var(--sh);font-weight:500;white-space:nowrap}
 .pick-hint button{border:0;background:var(--tom);color:#fff;border-radius:999px;padding:6px 12px;font-weight:600}
 /* pins */

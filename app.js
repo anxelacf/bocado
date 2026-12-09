@@ -179,7 +179,8 @@ const M = {
       if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); return; }
       if (e.placeId) { e.stop?.(); previewG(e.placeId); }
     });
-    this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); });
+    this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); GC.moved(); });
+    GC.show();
   },
   el(p) { const d = document.createElement('div'); d.innerHTML = PIN(COL[p.estado] || COL.quiero, p.fav, p.id === selId); return d.firstChild; },
   setMarkers(items) {
@@ -206,6 +207,45 @@ const M = {
     else { const b = new google.maps.LatLngBounds(); pts.forEach(p => b.extend({ lat: p.lat, lng: p.lng })); this.map.fitBounds(b, 60); } },
   invalidate() { if (this.kind === 'leaflet') this.map?.invalidateSize(); },
 };
+
+/* ============ etiquetas de Google (Restaurantes, Bares…) ============ */
+const GCATS = [
+  ['restaurant', 'Restaurantes', '🍽️'], ['bar,pub,wine_bar', 'Bares', '🍸'], ['cafe,coffee_shop', 'Cafeterías', '☕'], ['breakfast_restaurant,brunch_restaurant', 'Desayunos y brunch', '🥞'],
+  ['spanish_restaurant', 'Española', '🥘'], ['pizza_restaurant', 'Pizza', '🍕'], ['sushi_restaurant', 'Sushi', '🍣'], ['hamburger_restaurant', 'Hamburguesas', '🍔'],
+  ['italian_restaurant', 'Italiana', '🍝'], ['mexican_restaurant', 'Mexicana', '🌮'], ['asian_restaurant', 'Asiática', '🥢'], ['vegetarian_restaurant', 'Vegetariana', '🥗'],
+  ['bakery', 'Panaderías', '🥐'], ['ice_cream_shop', 'Helados', '🍦'], ['dessert_shop', 'Postres', '🍰'], ['meal_takeaway', 'Para llevar', '🥡'],
+];
+const GC = {
+  active: null, marks: [], searchedAt: null, busy: false,
+  show() { const w = $('#gcats'); w.hidden = false; this.render(); },
+  render() { $('#gcats').innerHTML = GCATS.map(([t, n, e]) => `<button class="gcat${this.active === t ? ' on' : ''}" data-gcat="${t}"><span aria-hidden="true">${e}</span>${n}</button>`).join(''); },
+  clear() { for (const m of this.marks) m.map = null; this.marks = []; $('#gzone').hidden = true; },
+  moved() { if (!this.active || !this.searchedAt || this.busy) return; const c = M.map.getCenter(); const d = Math.hypot(c.lat() - this.searchedAt.lat, c.lng() - this.searchedAt.lng);
+    if (d > 0.004 || M.map.getZoom() !== this.searchedAt.z) $('#gzone').hidden = false; },
+  async toggle(t) { if (this.active === t) { this.active = null; this.clear(); this.render(); return; } this.active = t; this.render(); await this.search(); },
+  async search() {
+    const t = this.active; if (!t || M.kind !== 'google') return; this.busy = true; $('#gzone').hidden = true;
+    try {
+      const { Place, SearchNearbyRankPreference } = await google.maps.importLibrary('places');
+      const c = M.map.getCenter(), b = M.map.getBounds();
+      let radius = 1500; if (b) { const ne = b.getNorthEast(); const dy = (ne.lat() - c.lat()) * 111320, dx = (ne.lng() - c.lng()) * 111320 * Math.cos(c.lat() * Math.PI / 180); radius = Math.min(50000, Math.max(300, Math.hypot(dx, dy))); }
+      const { places } = await Place.searchNearby({ fields: ['id', 'displayName', 'location', 'rating', 'userRatingCount'], locationRestriction: { center: c, radius }, includedPrimaryTypes: t.split(','), maxResultCount: 20, rankPreference: SearchNearbyRankPreference.POPULARITY, language: 'es', region: 'es' });
+      if (this.active !== t) return;
+      this.clear(); this.searchedAt = { lat: c.lat(), lng: c.lng(), z: M.map.getZoom() };
+      const emoji = (GCATS.find(x => x[0] === t) || [])[2] || '📍';
+      const mine = new Set(S.places.map(p => p.g?.placeId).filter(Boolean));
+      for (const p of places || []) { if (!p.location || mine.has(p.id)) continue;
+        const d = document.createElement('div'); d.className = 'gpin';
+        d.innerHTML = `<span class="ge">${emoji}</span>${p.rating ? `<b>${String(p.rating).replace('.', ',')}</b>` : ''}<span class="gn">${esc(p.displayName || '')}</span>`;
+        const m = new M.AME({ map: M.map, position: p.location, content: d, title: p.displayName || '', zIndex: 0, gmpClickable: true });
+        m.addListener('click', () => previewG(p.id)); this.marks.push(m); }
+      if (!this.marks.length) toast('No hay sitios de ese tipo en esta zona');
+    } catch (e) { console.warn(e); toast('No se pudo buscar en Google. ¿Está activada «Places API (New)»?'); this.active = null; this.render(); }
+    finally { this.busy = false; }
+  },
+};
+$('#gcats').addEventListener('click', e => { const b = e.target.closest('[data-gcat]'); if (b) GC.toggle(b.dataset.gcat); });
+$('#gzone').onclick = () => GC.search();
 
 /* ============ geocodificación ============ */
 async function osmSearch(q) {
