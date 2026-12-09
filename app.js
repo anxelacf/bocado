@@ -26,8 +26,9 @@ const ico = {
   save: '<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-3 6-6-1.4-1.4-3.6 3.6V3h-2v10.2L7.4 9.6 6 11z"/></svg>',
   phoneapp: '<svg viewBox="0 0 24 24"><path d="M7 1h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 4v14h10V5z"/></svg>',
 };
-const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}"><svg viewBox="0 0 36 44"><path d="M18 1C8.6 1 1.5 8 1.5 17 1.5 29 18 43 18 43s16.5-14 16.5-26C34.5 8 27.4 1 18 1z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M12.5 10v7.5a2.5 2.5 0 0 0 2 2.4V29h2v-9.1a2.5 2.5 0 0 0 2-2.4V10h-1.5v6.5h-1V10h-1.5v6.5h-1V10zm11 0c-1.7 0-3 2.2-3 5.5v4.5h2V29h2V10z" fill="#fff"/></svg>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
-const COL = { quiero: '#ffb400', ido: '#e8442e' };
+const FORK = '<svg viewBox="0 0 24 24"><path d="M7 2v7.2A2.8 2.8 0 0 0 9 12v10h2V12a2.8 2.8 0 0 0 2-2.8V2h-1.6v7h-1.1V2H8.7v7H7.6V2zm11 0c-1.9 0-3.4 2.5-3.4 6.2v5H17V22h2V2z"/></svg>';
+const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}" style="--c:${c}"><span class="pb">${FORK}</span>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
+const COL = { quiero: '#ffae1a', ido: '#ef3e2a' };
 
 /* ============ datos ============ */
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
@@ -218,7 +219,7 @@ const GCATS = [
 const GC = {
   active: null, marks: [], searchedAt: null, busy: false,
   show() { const w = $('#gcats'); w.hidden = false; this.render(); },
-  render() { $('#gcats').innerHTML = GCATS.map(([t, n, e]) => `<button class="gcat${this.active === t ? ' on' : ''}" data-gcat="${t}"><span aria-hidden="true">${e}</span>${n}</button>`).join(''); },
+  render() { $('#gcats').innerHTML = GCATS.map(([t, n, e]) => `<button class="gcat${this.active === t ? ' on' : ''}" data-gcat="${t}">${n}</button>`).join(''); },
   clear() { for (const m of this.marks) m.map = null; this.marks = []; $('#gzone').hidden = true; },
   moved() { if (!this.active || !this.searchedAt || this.busy) return; const c = M.map.getCenter(); const d = Math.hypot(c.lat() - this.searchedAt.lat, c.lng() - this.searchedAt.lng);
     if (d > 0.004 || M.map.getZoom() !== this.searchedAt.z) $('#gzone').hidden = false; },
@@ -232,11 +233,10 @@ const GC = {
       const { places } = await Place.searchNearby({ fields: ['id', 'displayName', 'location', 'rating', 'userRatingCount'], locationRestriction: { center: c, radius }, includedPrimaryTypes: t.split(','), maxResultCount: 20, rankPreference: SearchNearbyRankPreference.POPULARITY, language: 'es', region: 'es' });
       if (this.active !== t) return;
       this.clear(); this.searchedAt = { lat: c.lat(), lng: c.lng(), z: M.map.getZoom() };
-      const emoji = (GCATS.find(x => x[0] === t) || [])[2] || '📍';
       const mine = new Set(S.places.map(p => p.g?.placeId).filter(Boolean));
       for (const p of places || []) { if (!p.location || mine.has(p.id)) continue;
         const d = document.createElement('div'); d.className = 'gpin';
-        d.innerHTML = `<span class="ge">${emoji}</span>${p.rating ? `<b>${String(p.rating).replace('.', ',')}</b>` : ''}<span class="gn">${esc(p.displayName || '')}</span>`;
+        d.innerHTML = `<span class="ge">${FORK}</span>${p.rating ? `<b>${String(p.rating).replace('.', ',')}</b>` : ''}<span class="gn">${esc(p.displayName || '')}</span>`;
         const m = new M.AME({ map: M.map, position: p.location, content: d, title: p.displayName || '', zIndex: 0, gmpClickable: true });
         m.addListener('click', () => previewG(p.id)); this.marks.push(m); }
       if (!this.marks.length) toast('No hay sitios de ese tipo en esta zona');
@@ -320,10 +320,10 @@ function openDetail(id) {
   const spent = p.visits.reduce((s, v) => s + (+v.total || 0), 0);
   openSheet(`<div data-pid="${p.id}">
   <div class="hero${p.photos[0] || gPhotoCache.get(id) ? '' : ' noimg'}" ${p.photos[0] ? `data-img="${p.photos[0]}"` : gPhotoCache.get(id) ? `style="background-image:url('${esc(gPhotoCache.get(id))}')"` : ''}>
-    <button class="icon-btn ed" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn x" data-close aria-label="Cerrar">${ico.x}</button></div>
-  <div class="pad dh"><h2>${esc(p.name)}</h2>
-    <div class="meta">${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address ? ' · ' + esc(p.address) : ''}</div>
-    <div class="tags" style="margin-top:10px">${[...p.tipos, ...p.momentos].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
+    <button class="icon-btn ed" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn x" data-close aria-label="Cerrar">${ico.x}</button>
+    <div class="htitle"><h2>${esc(p.name)}</h2><div class="meta">${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address ? ' · ' + esc(p.address) : ''}</div></div></div>
+  <div class="pad dh">
+    <div class="tags">${[...p.tipos, ...p.momentos].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
   </div>
   <div class="pad" style="padding-top:0;display:grid;gap:14px">
     <div class="row"><div class="seg" style="flex:1"><button class="${p.estado === 'quiero' ? 'on q' : ''}" data-estado="quiero">Quiero ir</button><button class="${p.estado === 'ido' ? 'on d' : ''}" data-estado="ido">He ido</button></div>
