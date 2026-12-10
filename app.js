@@ -408,10 +408,11 @@ function openResult(i) {
 const bs = $('#bs'), bsTop = $('#bsTop'), bsBody = $('#bsBody');
 const UI = { tab: 'explore', view: null, pid: null, back: null, state: 'hidden', ext: null, res: null, cat: null, catSeq: 0, filtersOpen: false, today: 'all', pick: null, sres: null };
 const tabH = () => $('#tabbar').offsetHeight;
-const areaH = () => innerHeight - tabH();
+/* zona útil: hasta justo encima del menú flotante; la hoja llega hasta abajo del todo */
+const areaH = () => innerHeight - tabH() - (innerHeight - $('#tabbar').getBoundingClientRect().bottom) - 8;
 const satPx = () => $('#satProbe')?.offsetHeight || 0;
 function peekH() { const h = $('.peek h2', bsTop); if (!h) return 76; return Math.round(h.getBoundingClientRect().bottom - bs.getBoundingClientRect().top + 16); }
-function bsY(s) { const H = areaH(); return s === 'full' ? satPx() + 8 : s === 'half' ? Math.round(H * .48) : s === 'peek' ? H - peekH() : H + 40; }
+function bsY(s) { const H = areaH(); return s === 'full' ? satPx() + 8 : s === 'half' ? Math.round(H * .48) : s === 'peek' ? H - peekH() : innerHeight + 40; }
 function setY(y, anim = true) {
   bs.style.transition = anim ? '' : 'none'; bs.style.transform = `translateY(${y}px)`;
   document.documentElement.style.setProperty('--bs-top', Math.min(y, areaH()) + 'px');
@@ -421,7 +422,7 @@ function bsSet(s) { UI.state = s; bs.dataset.state = s; setY(bsY(s)); if (s === 
 function layout() {
   const r = document.documentElement.style;
   r.setProperty('--tb', $('#topbar').getBoundingClientRect().bottom + 'px');
-  bs.style.height = (areaH() - bsY('full')) + 'px';
+  bs.style.height = (innerHeight - bsY('full')) + 'px';
   setY(bsY(UI.state), false); M.invalidate();
 }
 function bsShow(top, body, state, keep) {
