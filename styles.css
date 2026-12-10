@@ -307,6 +307,6 @@ body.dragging .bs{transition:none}
 .bs[data-state=peek] .bs-body{visibility:hidden}
 /* Google Maps: el logo y los créditos son obligatorios. Van abajo del todo, debajo del menú,
    pero separados del borde y de las esquinas redondeadas del iPhone para que se vean enteros */
-#map .gm-style div:has(> .gm-style-cc){bottom:calc(var(--sab) * .35)!important;right:18px!important}
+#map .gm-style div:has(> .gm-style-cc){bottom:calc(var(--sab) * .45)!important;right:auto!important;left:50%!important;transform:translateX(-50%)}
 #map .gm-style div:has(> a[href*="maps.google"]){bottom:calc(var(--sab) * .35)!important;left:18px!important}
 #map .gm-style .gm-style-cc{white-space:nowrap}
