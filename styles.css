@@ -305,3 +305,6 @@ body.dragging .bs{transition:none}
   .bs{right:auto;left:12px;width:420px}
 }
 .bs[data-state=peek] .bs-body{visibility:hidden}
+/* Google Maps: el logo y los créditos son obligatorios; se suben por encima del menú flotante */
+#map .gm-style div:has(> .gm-style-cc),#map .gm-style div:has(> a[href*="maps.google"]),#map .gm-style div:has(> button[aria-label*="atajos" i]){bottom:calc(var(--tabh) + 2px)!important}
+#map .gm-style .gm-style-cc{white-space:nowrap}
