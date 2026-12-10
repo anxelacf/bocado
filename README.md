@@ -1,4 +1,4 @@
-# Bocado · tu mapa de sitios para comer
+# Mapetito · tu mapa de sitios para comer
 
 App web instalable (PWA) para guardar restaurantes, bares y sitios de desayuno en un mapa: etiquetas por barrio, tipo de comida y momento, filtros, fotos, comentarios, recomendaciones de influencers, visitas con tickets y modo Google Maps opcional.
 
