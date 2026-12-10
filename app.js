@@ -204,7 +204,7 @@ const M = {
     this.AME = AdvancedMarkerElement;
     this.kind = 'google';
     const L0 = LAYERS.find(x => x.k === S.settings.layer) || LAYERS[0];
-    this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', mapTypeId: L0.g, colorScheme: google.maps.ColorScheme?.FOLLOW_SYSTEM || 'FOLLOW_SYSTEM', disableDefaultUI: true, keyboardShortcuts: false, gestureHandling: 'greedy', clickableIcons: true });
+    this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', mapTypeId: L0.g, colorScheme: google.maps.ColorScheme?.FOLLOW_SYSTEM || 'FOLLOW_SYSTEM', disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: true });
     this.map.addListener('click', e => {
       if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); return; }
       if (e.placeId) { e.stop?.(); previewG(e.placeId, backFor()); return; }
@@ -212,7 +212,6 @@ const M = {
     });
     this.map.addListener('contextmenu', e => { if (e.latLng) mapHold(e.latLng.lat(), e.latLng.lng()); });
     this.map.addListener('dragstart', () => Loc.unfollow());
-    watchGoogleCredits();
     this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); mapMoved(); });
   },
   el(html) { const d = document.createElement('div'); d.innerHTML = html; return d.firstChild; },
@@ -997,34 +996,4 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   Loc.start(true, true);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
-}
-
-/* Créditos de Google (obligatorios): centrados abajo, sin pisar el logo de la izquierda,
-   y con la letra justa para que quepan enteros en cualquier ancho de pantalla */
-function fitGoogleCredits() {
-  const root = $('#map'), cc = root.querySelector('.gm-style div:has(> .gm-style-cc)');
-  if (!cc) return;
-  const key = cc.textContent + '|' + root.clientWidth;
-  if (fitGoogleCredits.k === key) return;
-  fitGoogleCredits.k = key;
-  const W = root.clientWidth, logo = root.querySelector('.gm-style div:has(> a[href*="maps.google"])');
-  const minL = logo ? logo.getBoundingClientRect().right - root.getBoundingClientRect().left + 8 : 12, pad = 12;
-  const room = W - minL - pad;
-  let fs = 10;
-  root.style.setProperty('--gcc-fs', fs + 'px');
-  root.style.setProperty('--gcc-t', 'none');
-  root.style.removeProperty('--gcc-w');
-  let w = cc.offsetWidth;
-  while (w > room && fs > 8) { fs -= .5; root.style.setProperty('--gcc-fs', fs + 'px'); w = cc.offsetWidth; }
-  if (w > room) { root.style.setProperty('--gcc-w', room + 'px'); w = room; } // pantallas muy estrechas: en dos líneas
-  let l = (W - w) / 2;
-  if (l < minL) l = Math.max(minL, W - pad - w);
-  root.style.setProperty('--gcc-l', Math.round(l) + 'px');
-}
-function watchGoogleCredits() {
-  let q = 0;
-  const run = () => { if (q) return; q = requestAnimationFrame(() => { q = 0; fitGoogleCredits(); }); };
-  new MutationObserver(run).observe($('#map'), { childList: true, subtree: true, characterData: true });
-  addEventListener('resize', run);
-  run();
 }
