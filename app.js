@@ -277,7 +277,7 @@ const M = {
     else { if (this.map.getZoom() < zz) this.map.setZoom(zz); this.map.panTo({ lat: p.lat, lng: p.lng }); if (dy) setTimeout(() => this.map.panBy(0, dy), 350); }
   },
   panTo(p) {
-    if (!this.map) return; const dy = this.offsetY();
+    if (!this.map) return; const dy = 0;
     if (this.kind === 'leaflet') { const z = this.map.getZoom(); this.map.panTo(this.map.unproject(this.map.project([p.lat, p.lng], z).add([0, dy]), z)); }
     else { this.map.panTo({ lat: p.lat, lng: p.lng }); if (dy) this.map.panBy(0, dy); }
   },
@@ -646,14 +646,14 @@ const Loc = {
     if (this.watch != null) { if (center && this.pos) { this.want = false; this.go(); } return; }
     this.watch = navigator.geolocation.watchPosition(p => {
       this.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; M.setMe(this.pos);
-      if (this.want) { const quiet = this.want === 'quiet'; this.want = false; if (!quiet || !UI.view) this.go(); }
-      else if (this.follow) M.panTo(this.pos);
+      if (this.want) { const quiet = this.want === 'quiet'; this.want = false; if (!quiet) this.go(); else if (!UI.view) M.fly(this.pos, 16); }
+      else if (this.follow && (!this.panned || !near(this.panned, this.pos, 25))) { this.panned = this.pos; M.panTo(this.pos); }
     }, err => {
       if (this.want === true) toast(err.code === 1 ? 'Activa el permiso de ubicación para Mapetito (Ajustes › Privacidad › Localización)' : 'No pude saber dónde estás');
       this.want = false; if (err.code === 1) { navigator.geolocation.clearWatch(this.watch); this.watch = null; }
     }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
   },
-  go() { this.follow = true; $('#locBtn').classList.add('on'); M.fly(this.pos, 16); },
+  go() { this.follow = true; this.panned = this.pos; $('#locBtn').classList.add('on'); M.fly(this.pos, 16); },
   unfollow() { if (!this.follow) return; this.follow = false; $('#locBtn').classList.remove('on'); },
 };
 $('#locBtn').onclick = () => { if (Loc.pos) { Loc.watch == null ? Loc.start(true) : Loc.go(); } else Loc.start(true); };
