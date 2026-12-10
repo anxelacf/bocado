@@ -205,8 +205,9 @@ textarea.inp{min-height:84px;resize:vertical;line-height:1.4}
 :focus-visible{outline:2px solid var(--tom);outline-offset:2px}
 
 /* ===== layout tipo mapa: todo flota sobre el mapa ===== */
-:root{--tabh:calc(58px + var(--sab));--bs-top:100dvh;--tb:120px}
-#mapwrap{position:fixed;left:0;right:0;top:0;bottom:var(--tabh);z-index:1}
+:root{--tabh:calc(80px + var(--sab));--bs-top:100dvh;--tb:120px}
+#mapwrap{position:fixed;inset:0;z-index:1}
+.leaflet-bottom{bottom:var(--tabh)}
 #map{width:100%;height:100%;background:var(--bg3)}
 #satProbe{position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none}
 .topbar{position:fixed;left:0;right:0;top:0;z-index:600;padding:calc(10px + var(--sat)) 12px 0;pointer-events:none;display:flex;flex-direction:column;align-items:stretch}
@@ -279,10 +280,13 @@ body.picking .topbar,body.picking .map-ctrls{visibility:hidden}
 .card h3 .tag{flex:none}
 body.dragging .bs{transition:none}
 /* pestañas */
-.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:700;height:var(--tabh);padding-bottom:var(--sab);background:var(--bg);border-top:1px solid var(--line);display:flex}
-.tabbar button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:500;color:var(--mute);padding:6px 2px 4px}
-.tabbar button svg{width:24px;height:24px}
-.tabbar button.on{color:var(--tom);font-weight:600}
+.tabbar{position:fixed;left:50%;bottom:calc(10px + var(--sab));transform:translateX(-50%);z-index:700;height:62px;padding:6px;display:flex;gap:4px;border:.5px solid var(--line);border-radius:999px;background:var(--glass-strong);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:var(--sh-lg)}
+.tabbar button{flex:none;border:0;background:none;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 16px;min-width:56px;border-radius:999px;font-size:15px;font-weight:600;color:var(--mute);white-space:nowrap;transition:background .25s,color .25s}
+.tabbar button svg{width:22px;height:22px}
+.tabbar button span{display:none}
+.tabbar button.on{background:var(--tom);color:var(--on-tom);padding:0 18px}
+.tabbar button.on span{display:inline}
+.bs-body{padding-bottom:calc(var(--tabh) + 10px)}
 /* resultados y ubicación en el mapa */
 .rpin{width:28px;height:28px;border-radius:50%;background:var(--bg);color:var(--tom);border:2px solid var(--tom);display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .rpin svg{width:15px;height:15px}
@@ -300,3 +304,18 @@ body.dragging .bs{transition:none}
   .topbar{right:auto;width:440px}
   .bs{right:auto;left:12px;width:420px}
 }
+.bs[data-state=peek] .bs-body{visibility:hidden}
+/* Google Maps: el logo y los créditos son obligatorios. Van abajo del todo, debajo del menú, en una sola línea
+   y a la misma altura: "Datos del mapa" a la izquierda, el logo de Google en el centro y "Términos" a la derecha.
+   Se separan 28px de los bordes para que las esquinas redondeadas del iPhone no los corten. */
+#map{--gm-b:calc(var(--sab) * .35);--gm-side:28px}
+#map .gm-style div:has(> a[href*="maps.google"]){bottom:var(--gm-b)!important;left:50%!important;right:auto!important;transform:translateX(-50%);margin:0!important;height:26px;display:flex;align-items:center}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc){left:0!important;right:0!important;bottom:var(--gm-b)!important;height:26px;padding:0 var(--gm-side);box-sizing:border-box;display:flex!important;align-items:center;justify-content:space-between;pointer-events:none}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > *{pointer-events:auto}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:has(button[title*="teclas"]),
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:first-child:has(button img){display:none!important}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gm-style-cc{position:relative!important;right:auto!important;flex:none}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc){min-width:0;max-width:calc(50% - 33px - 8px - var(--gm-side))}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc{max-width:100%}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc > div:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#map .gm-style .gm-style-cc{white-space:nowrap}
