@@ -28,8 +28,9 @@ const ico = {
   plus: '<svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>',
   phoneapp: '<svg viewBox="0 0 24 24"><path d="M7 1h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 4v14h10V5z"/></svg>',
 };
-const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}"><svg viewBox="0 0 36 44"><path d="M18 1C8.6 1 1.5 8 1.5 17 1.5 29 18 43 18 43s16.5-14 16.5-26C34.5 8 27.4 1 18 1z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M12.5 10v7.5a2.5 2.5 0 0 0 2 2.4V29h2v-9.1a2.5 2.5 0 0 0 2-2.4V10h-1.5v6.5h-1V10h-1.5v6.5h-1V10zm11 0c-1.7 0-3 2.2-3 5.5v4.5h2V29h2V10z" fill="#fff"/></svg>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
-const COL = { quiero: '#ffb400', ido: '#e8442e' };
+const FORK = '<svg viewBox="0 0 24 24"><path d="M7 2v7.2A2.8 2.8 0 0 0 9 12v10h2V12a2.8 2.8 0 0 0 2-2.8V2h-1.6v7h-1.1V2H8.7v7H7.6V2zm11 0c-1.9 0-3.4 2.5-3.4 6.2v5H17V22h2V2z"/></svg>';
+const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}" style="--c:${c}"><span class="pb">${FORK}</span>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
+const COL = { quiero: '#c6f432', ido: '#f3f5ee' };
 
 /* ============ datos ============ */
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
@@ -141,7 +142,7 @@ function renderList() {
   const items = filtered();
   const sub = $('.peek .meta', bsTop); if (sub && UI.view === 'saved') sub.textContent = savedSub();
   if (!S.places.length) {
-    $('#list').innerHTML = `<div class="empty"><svg viewBox="0 0 120 120"><circle cx="60" cy="64" r="44" fill="var(--bg2)"/><circle cx="60" cy="64" r="30" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/><path d="M60 14c-11 0-19 8-19 18.5C41 46 60 63 60 63s19-17 19-30.5C79 22 71 14 60 14z" fill="#e8442e"/><circle cx="60" cy="32" r="8" fill="#fff"/><rect x="20" y="52" width="4" height="34" rx="2" fill="var(--mute)"/><rect x="96" y="52" width="4" height="34" rx="2" fill="var(--mute)"/></svg><h3>Tu mapa está en blanco</h3><p>Busca un sitio en la barra de arriba, toca una etiqueta para ver los de la zona o mantén pulsado el mapa para marcar un punto.</p></div>`;
+    $('#list').innerHTML = `<div class="empty"><svg viewBox="0 0 120 120"><circle cx="60" cy="64" r="44" fill="var(--bg2)"/><circle cx="60" cy="64" r="30" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/><path d="M60 14c-11 0-19 8-19 18.5C41 46 60 63 60 63s19-17 19-30.5C79 22 71 14 60 14z" fill="#c6f432"/><circle cx="60" cy="32" r="8" fill="#0e0f0c"/><rect x="20" y="52" width="4" height="34" rx="2" fill="var(--mute)"/><rect x="96" y="52" width="4" height="34" rx="2" fill="var(--mute)"/></svg><h3>Tu mapa está en blanco</h3><p>Busca un sitio en la barra de arriba, toca una etiqueta para ver los de la zona o mantén pulsado el mapa para marcar un punto.</p></div>`;
     return;
   }
   if (!items.length) { $('#list').innerHTML = `<div class="empty"><h3>Nada con estos filtros</h3><p>Prueba a quitar alguno.</p></div>`; return; }
@@ -156,14 +157,12 @@ function renderAll() { if (UI.view === 'saved') { renderQuick(); renderFilters()
 
 /* ============ mapa: Leaflet (OpenStreetMap) o Google Maps ============ */
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
-const CARTO = (style) => L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${style}/{z}/{x}/{y}{r}.png`, { maxZoom: 20, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
-const ESRI = (path, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`, Object.assign({ maxZoom: 20, maxNativeZoom: 19, attribution: '&copy; Esri' }, o));
+const ESRI = (path, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`, Object.assign({ maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap' }, o));
+const DARK_LABELS = () => ESRI('Canvas/World_Dark_Gray_Reference', { maxNativeZoom: 16 });
 const LAYERS = [
-  { k: 'std', label: 'Estándar', g: 'roadmap', make: dark => [CARTO(dark ? 'dark_all' : 'voyager')] },
-  { k: 'sat', label: 'Satélite', g: 'hybrid', make: () => [ESRI('World_Imagery', { attribution: '&copy; Esri, Maxar, Earthstar Geographics' }), CARTO('dark_only_labels')] },
-  { k: 'relief', label: 'Relieve', g: 'terrain', make: dark => [CARTO(dark ? 'dark_nolabels' : 'voyager_nolabels'),
-      ESRI(dark ? 'Elevation/World_Hillshade_Dark' : 'Elevation/World_Hillshade', { maxNativeZoom: 16, opacity: dark ? .55 : .45, className: dark ? 'hill-dark' : 'hill' }),
-      CARTO(dark ? 'dark_only_labels' : 'voyager_only_labels')] },
+  { k: 'std', label: 'Estándar', g: 'roadmap', make: dark => dark ? [ESRI('Canvas/World_Dark_Gray_Base', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Street_Map')] },
+  { k: 'sat', label: 'Satélite', g: 'hybrid', make: () => [ESRI('World_Imagery', { attribution: '&copy; Esri, Maxar, Earthstar Geographics' }), ESRI('Reference/World_Boundaries_and_Places', { maxNativeZoom: 18 })] },
+  { k: 'relief', label: 'Relieve', g: 'terrain', make: dark => dark ? [ESRI('Elevation/World_Hillshade_Dark', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Topo_Map')] },
 ];
 const M = {
   kind: 'leaflet', map: null, layer: null, resLayer: null, tiles: [], markers: new Map(), resMarkers: [], pickCb: null, last: [], me: null, meAcc: null, tmp: null,
@@ -245,7 +244,7 @@ const M = {
   /* chincheta temporal para un sitio que aún no está guardado */
   setTemp(p) {
     if (!this.map) return; this.clearTemp(); if (!p || p.lat == null) return;
-    const h = PIN('#1d1a26', false, true);
+    const h = PIN('#8ab4ff', false, true);
     if (this.kind === 'leaflet') this.tmp = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: h, className: '', iconSize: [36, 44], iconAnchor: [18, 43] }), zIndexOffset: 2000, interactive: false }).addTo(this.map);
     else this.tmp = new this.AME({ map: this.map, position: { lat: p.lat, lng: p.lng }, content: this.el(h), zIndex: 2000 });
   },
