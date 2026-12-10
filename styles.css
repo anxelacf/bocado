@@ -305,12 +305,17 @@ body.dragging .bs{transition:none}
   .bs{right:auto;left:12px;width:420px}
 }
 .bs[data-state=peek] .bs-body{visibility:hidden}
-/* Google Maps: el logo y los créditos son obligatorios. Van abajo del todo, debajo del menú, en una sola línea:
-   "Datos del mapa" a la izquierda, el logo de Google en el medio y "Términos" a la derecha, todos centrados
-   a la misma altura y separados de las esquinas redondeadas del iPhone. */
-:root{--gfoot:calc(var(--sab) * .35);--gside:28px}
-#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc){left:0!important;right:0!important;bottom:calc(var(--gfoot) + 6px)!important;padding:0 var(--gside);justify-content:space-between;align-items:center;pointer-events:none}
+/* Google Maps: el logo y los créditos son obligatorios. Van abajo del todo, debajo del menú, en una sola línea
+   y a la misma altura: "Datos del mapa" a la izquierda, el logo de Google en el centro y "Términos" a la derecha.
+   Se separan 28px de los bordes para que las esquinas redondeadas del iPhone no los corten. */
+#map{--gm-b:calc(var(--sab) * .35);--gm-side:28px}
+#map .gm-style div:has(> a[href*="maps.google"]){bottom:var(--gm-b)!important;left:50%!important;right:auto!important;transform:translateX(-50%);margin:0!important;height:26px;display:flex;align-items:center}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc){left:0!important;right:0!important;bottom:var(--gm-b)!important;height:26px;padding:0 var(--gm-side);box-sizing:border-box;display:flex!important;align-items:center;justify-content:space-between;pointer-events:none}
 #map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > *{pointer-events:auto}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:has(button[title*="teclas"]),
 #map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:first-child:has(button img){display:none!important}
-#map .gm-style div:has(> a[href*="maps.google"]){bottom:var(--gfoot)!important;left:50%!important;transform:translateX(-50%);margin:0!important}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gm-style-cc{position:relative!important;right:auto!important;flex:none}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc){min-width:0;max-width:calc(50% - 33px - 8px - var(--gm-side))}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc{max-width:100%}
+#map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc > div:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #map .gm-style .gm-style-cc{white-space:nowrap}
