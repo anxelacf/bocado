@@ -985,8 +985,6 @@ $('#importFile').addEventListener('change', async e => {
 });
 
 /* ============ otros controles ============ */
-$('#menuBtn').addEventListener('mousedown', e => e.preventDefault());
-$('#menuBtn').onclick = () => { qEl.blur(); openMenu(); };
 addEventListener('resize', () => layout());
 document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.closest('#layers,#layerBtn')) closeLayers(); });
 
