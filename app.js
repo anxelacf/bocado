@@ -72,7 +72,7 @@ function fixPlace(p) {
 }
 S.places = S.places.map(fixPlace);
 
-/* ============ cuenta y nube (Supabase) ============ */
+/* ============ cuenta (Supabase) ============ */
 /* Cada sitio lleva «mod» (última edición) y los borrados dejan una marca en S.del,
    así se pueden juntar los datos de varios dispositivos sin perder nada. */
 S.del ||= {}; S.delLists ||= {}; S.listAdd ||= {};
@@ -133,6 +133,42 @@ const Cloud = {
   async signIn(email, password) { const r = await this.api('/auth/v1/token?grant_type=password', this.json({ email, password }), false); this.setSess(await r.json()); },
   async signUp(email, password) { const r = await this.api('/auth/v1/signup', this.json({ email, password }), false); const j = await r.json();
     if (!j.access_token) throw new Error('Revisa tu correo para confirmar la cuenta y luego entra'); this.setSess(j); },
+  /* Google y Apple: se abre su página de acceso y vuelve a la app con un código (PKCE) */
+  native: () => !!window.Capacitor?.isNativePlatform?.(),
+  b64url: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  async oauth(provider, onDone) {
+    const verifier = this.b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = this.b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    localStorage.setItem('mapetito.pkce', verifier);
+    const redirect = this.native() ? (CFG.appRedirect || 'mapetito://login') : location.origin + location.pathname;
+    const url = `${this.base()}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent(redirect)}&code_challenge=${challenge}&code_challenge_method=s256`;
+    this.onDone = onDone;
+    const B = window.Capacitor?.Plugins?.Browser;
+    if (this.native() && B) await B.open({ url, presentationStyle: 'popover' }); else location.href = url;
+  },
+  /* Apple en el iPhone: hoja nativa de Apple y Supabase valida el token (sin clave secreta) */
+  async apple() {
+    const P = window.Capacitor?.Plugins?.SignInWithApple;
+    if (!this.native() || !P) throw new Error('Iniciar sesión con Apple solo está disponible en la app del iPhone');
+    const raw = this.b64url(crypto.getRandomValues(new Uint8Array(24)));
+    const hashed = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    let res;
+    try { res = await P.authorize({ clientId: CFG.appleClientId || 'com.anxelacf.bocado', redirectURI: '', scopes: 'email name', state: '', nonce: hashed }); }
+    catch (e) { if (/cancel|1001/i.test(String(e?.message || e?.code || e))) return false; throw e; }
+    const r = await this.api('/auth/v1/token?grant_type=id_token', this.json({ provider: 'apple', id_token: res.response.identityToken, nonce: raw }), false);
+    this.setSess(await r.json()); this.paint(); return true;
+  },
+  async finishOAuth(url) {
+    const u = new URL(url), code = u.searchParams.get('code'), err = u.searchParams.get('error_description') || new URLSearchParams(u.hash.slice(1)).get('error_description');
+    if (!code && !err) return false;
+    try { window.Capacitor?.Plugins?.Browser?.close?.(); } catch (e) {}
+    if (err) { toast('No se pudo entrar: ' + err); return true; }
+    const verifier = localStorage.getItem('mapetito.pkce'); localStorage.removeItem('mapetito.pkce');
+    try { const r = await this.api('/auth/v1/token?grant_type=pkce', this.json({ auth_code: code, code_verifier: verifier }), false); this.setSess(await r.json()); this.paint();
+      if (this.onDone) await this.onDone(); else { toast('Sesión iniciada'); await this.sync(); renderAll(); } }
+    catch (e) { toast('No se pudo entrar: ' + e.message); }
+    return true;
+  },
   logout() { const t = this.sess?.at; if (t) fetch(this.base() + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + t } }).catch(() => {}); this.setSess(null); this.status = 'idle'; this.paint(); },
   /* fotos */
   path(id) { return `fotos/${this.sess.uid}/${id}.jpg`; },
@@ -1023,14 +1059,14 @@ function submitForm() {
 /* ============ menú, ajustes, copia ============ */
 function openMenu() {
   openDlg(`<div class="pad"><h3 style="font-size:22px;margin-bottom:10px">Mapetito</h3><div class="menu">
-    <button data-m="acct">${ico.cloud} Cuenta y nube ${Cloud.on ? '<span class="tag d">activa</span>' : ''}</button>
+    <button data-m="acct">${ico.cloud} ${Cloud.on ? 'Tu cuenta' : 'Iniciar sesión'}</button>
     <button data-m="recs">${ico.people} Ranking de recomendadores</button>
     <button data-m="lists">${ico.list} Mis listas</button>
     <button data-m="google">${ico.key} Conectar Google Maps ${S.settings.gkey ? '<span class="tag d">activo</span>' : ''}</button>
     <button data-m="install">${ico.phoneapp} Instalar como app</button>
     <button data-m="export">${ico.save} Hacer copia de seguridad</button>
     <button data-m="import">${ico.save.replace('viewBox', 'style="transform:rotate(180deg)" viewBox')} Restaurar copia</button></div>
-    <p class="muted" style="margin-top:12px">${Cloud.on ? 'Tus datos y fotos se guardan en la nube y en este dispositivo.' : 'Tus datos y fotos se guardan solo en este dispositivo. Inicia sesión en «Cuenta y nube» para tenerlos a salvo y en todos tus dispositivos.'}</p></div>`);
+    <p class="muted" style="margin-top:12px">${Cloud.on ? 'Tus datos y fotos se guardan en la nube y en este dispositivo.' : 'Tus datos y fotos se guardan solo en este dispositivo. Inicia sesión para tenerlos en todos tus dispositivos.'}</p></div>`);
   $('#dlgBody').onclick = e => { const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; $('#dlgBody').onclick = null;
     ({ acct: openAccount, recs: openRanking, lists: openLists, google: openGoogle, install: openInstall, export: doExport, import: () => { closeDlg(); $('#importFile').click(); } })[m](); };
 }
@@ -1070,38 +1106,48 @@ function acctState() {
   if (Cloud.status === 'err') return `<span class="dot err"></span>No se pudo sincronizar: ${esc(Cloud.err)}`;
   return `<span class="dot ok"></span>Todo guardado en la nube · ${ago(Cloud.last)}`;
 }
+const GOOGLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2.1-1.9 3.3-4.8 3.3-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
+const APPLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5a10 10 0 0 0 1.4-2.8 4.3 4.3 0 0 1-2.3-4.1zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>';
 function openAccount() {
-  const head = `<div class="row" style="justify-content:space-between"><h2>Cuenta y nube</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
-  if (!Cloud.ready) return openDlg(`<div class="pad form">${head}<p class="muted" style="margin:0">La nube todavía no está activada en esta versión de Mapetito. En cuanto lo esté podrás iniciar sesión aquí con tu correo.</p></div>`);
+  const head = t => `<div class="row" style="justify-content:space-between"><h2>${t}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
+  if (!Cloud.ready) return openDlg(`<div class="pad form">${head('Iniciar sesión')}<p class="muted" style="margin:0">Todavía no disponible.</p></div>`);
   if (Cloud.on) {
-    openDlg(`<div class="pad form">${head}<p style="margin:0">Has iniciado sesión como <b>${esc(Cloud.sess.email || '')}</b>.</p>
-      <p class="muted" style="margin:0">Tus sitios, notas y fotos se guardan solos en la nube. Entra con el mismo correo en otro móvil u ordenador y los verás allí.</p>
+    openDlg(`<div class="pad form">${head('Tu cuenta')}<p style="margin:0">${esc(Cloud.sess.email || '')}</p>
       <div class="note acct-st" id="acctState">${acctState()}</div>
-      <div class="actions"><button class="btn ghost" id="aout">Cerrar sesión</button><button class="btn pri" id="async">Sincronizar ahora</button></div></div>`);
+      <div class="stack"><button class="btn pri" id="async">Sincronizar ahora</button><button class="btn ghost" id="aout">Cerrar sesión</button></div></div>`);
     $('#async').onclick = () => Cloud.sync();
-    $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada. Tus datos siguen en este dispositivo'); } };
+    $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
     return;
   }
   const email = localStorage.getItem('mapetito.email') || '';
-  openDlg(`<form class="pad form" id="af">${head}<p class="muted" style="margin:0">Entra para guardar tus sitios, notas y fotos en la nube y tenerlos en cualquier dispositivo. Lo que ya tienes aquí se sube sin perder nada.</p>
-    <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
-    <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password" minlength="6" required></div>
-    <div class="actions"><button type="button" class="btn ghost" id="anew">Crear cuenta</button><button class="btn pri" id="ab">Entrar</button></div></form>`);
+  const prov = (CFG.providers || []).filter(p => p === 'google' || p === 'apple');
+  openDlg(`<form class="pad form login" id="af"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
+    <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>Inicia sesión en Mapetito</h2></div>
+    <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+    <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password"></div>
+    <div class="stack"><button class="btn pri" id="ab">Entrar</button><button type="button" class="btn ghost" id="anew">Crear cuenta</button></div>
+    ${prov.length ? `<div class="or"><span>o</span></div><div class="stack">
+      ${prov.includes('apple') ? `<button type="button" class="btn sso apple" data-sso="apple">${APPLE_ICO} Continuar con Apple</button>` : ''}
+      ${prov.includes('google') ? `<button type="button" class="btn sso" data-sso="google">${GOOGLE_ICO} Continuar con Google</button>` : ''}</div>` : ''}
+  </form>`);
+  const done = async () => { closeDlg(); toast('Sesión iniciada'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
+    if (Cloud.status !== 'ok') toast('Has entrado, pero no se pudo sincronizar todavía'); };
   const go = async isNew => {
     const em = $('#ae').value.trim().toLowerCase(), pw = $('#ap').value;
     if (!em || !em.includes('@')) return toast('Escribe tu correo');
     if (pw.length < 6) return toast('La contraseña necesita al menos 6 caracteres');
     const b = isNew ? $('#anew') : $('#ab'), lbl = b.textContent; b.disabled = true; b.textContent = isNew ? 'Creando…' : 'Entrando…';
-    try { await (isNew ? Cloud.signUp(em, pw) : Cloud.signIn(em, pw)); localStorage.setItem('mapetito.email', em); closeDlg();
-      toast('¡Dentro! Subiendo tus datos a la nube…'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
-      toast(Cloud.status === 'ok' ? 'Tus datos ya están en la nube' : 'Has entrado, pero no se pudo sincronizar todavía'); }
+    try { await (isNew ? Cloud.signUp(em, pw) : Cloud.signIn(em, pw)); localStorage.setItem('mapetito.email', em); await done(); }
     catch (err) { b.disabled = false; b.textContent = lbl; const m = err.message || '';
-      toast(/invalid login|invalid_credentials/i.test(m) ? 'Correo o contraseña incorrectos. Si es la primera vez, pulsa «Crear cuenta»'
+      toast(/invalid login|invalid_credentials/i.test(m) ? 'Correo o contraseña incorrectos'
         : /already registered|already exists/i.test(m) ? 'Ese correo ya tiene cuenta: pulsa «Entrar»'
         : /weak|password should/i.test(m) ? 'Elige una contraseña más larga o más difícil'
         : 'No se pudo entrar: ' + m); } };
   $('#af').onsubmit = e => { e.preventDefault(); go(false); };
   $('#anew').onclick = () => go(true);
+  $$('[data-sso]', $('#af')).forEach(b => b.onclick = async () => {
+    try { if (b.dataset.sso === 'apple') { if (await Cloud.apple()) await done(); } else await Cloud.oauth(b.dataset.sso, done); }
+    catch (err) { toast(/solo está disponible/.test(err.message) ? err.message : 'No se pudo entrar: ' + (err.message || '')); } });
 }
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openInstall() {
@@ -1145,7 +1191,10 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   M.setMarkers(filtered());
   if (S.places.length && !S.settings.view) M.fit(S.places);
   Loc.start(true, true);
-  Cloud.paint(); if (Cloud.on) Cloud.sync();
+  Cloud.paint();
+  window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', e => { if (/^mapetito:/.test(e.url)) Cloud.finishOAuth(e.url); });
+  if (Cloud.ready && /[?&]code=|error_description=/.test(location.search + location.hash)) { const u = location.href; history.replaceState(null, '', location.pathname); await Cloud.finishOAuth(u); }
+  else if (Cloud.on) Cloud.sync();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
   addEventListener('online', () => Cloud.queue(300));
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
