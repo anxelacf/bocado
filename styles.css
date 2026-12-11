@@ -382,3 +382,4 @@ body.dragging .bs{transition:none}
 .pmenu .chev{width:18px;height:18px;fill:var(--mute)}
 .pout{width:100%;margin-top:14px;min-height:52px;border-radius:16px}
 .prof .linkdel{margin-top:4px}
+.login .inp:focus,.login .inp:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(var(--tom-rgb),.15)}
