@@ -1100,12 +1100,13 @@ function openAccount() {
     return;
   }
   const email = localStorage.getItem('mapetito.email') || '';
-  openDlg(`<form class="pad form" id="af">${head('Iniciar sesión')}
+  openDlg(`<form class="pad form auth" id="af"><button type="button" class="icon-btn auth-x" data-close aria-label="Cerrar">${ico.x}</button>
+    <div class="auth-hd"><img src="icons/icon-192.png" alt="" width="72" height="72"><h2>Entra en Mapetito</h2></div>
     <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
     <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password" minlength="6"></div>
     <div class="stack"><button class="btn pri" id="ab">Entrar</button><button type="button" class="btn ghost" id="anew">Crear cuenta</button></div>
     <div class="or"><span>o</span></div>
-    <div class="stack"><button type="button" class="btn dark" data-prov="apple">${ico.apple} Continuar con Apple</button><button type="button" class="btn ghost gbtn" data-prov="google">${ico.google} Continuar con Google</button></div></form>`);
+    <div class="stack"><button type="button" class="btn apple" data-prov="apple">${ico.apple} Continuar con Apple</button><button type="button" class="btn ghost gbtn" data-prov="google">${ico.google} Continuar con Google</button></div></form>`);
   const go = async isNew => {
     const em = $('#ae').value.trim().toLowerCase(), pw = $('#ap').value;
     if (!em || !em.includes('@')) return toast('Escribe tu correo');

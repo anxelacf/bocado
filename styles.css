@@ -343,3 +343,13 @@ body.dragging .bs{transition:none}
 .stack .btn svg{width:20px;height:20px;fill:currentColor}
 .or{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:14px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line,rgba(127,127,127,.25))}
+.auth{position:relative;padding-top:28px;gap:14px}
+.auth-x{position:absolute;top:12px;right:12px}
+.auth-hd{display:grid;justify-items:center;gap:14px;margin-bottom:8px;text-align:center}
+.auth-hd img{width:72px;height:72px;border-radius:17px;box-shadow:var(--sh)}
+.auth-hd h2{font-size:28px;letter-spacing:-.03em}
+.auth .inp{padding:15px 16px;border-radius:14px}
+.auth .stack .btn{min-height:52px}
+.btn.apple{background:#000;color:#fff}
+.gbtn{background:var(--card)!important;box-shadow:inset 0 0 0 1px var(--line)}
+@media (prefers-color-scheme:dark){.btn.apple{background:#fff;color:#000}}
