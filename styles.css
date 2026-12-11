@@ -328,3 +328,13 @@ body.dragging .bs{transition:none}
 #map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc{max-width:100%}
 #map .gm-style div[style*="inline-flex"]:has(.gm-style-cc) > .gmnoprint:not(.gm-style-cc) .gm-style-cc > div:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #map .gm-style .gm-style-cc{white-space:nowrap}
+/* cuenta y nube */
+.searchbox .acct-b{flex:none;width:36px;height:36px;position:relative;background:var(--bg2);color:var(--mute)}
+.searchbox .acct-b svg{width:20px;height:20px}
+.acct-b[data-st="ok"],.acct-b[data-st="idle"],.acct-b[data-st="sync"],.acct-b[data-st="err"]{background:var(--tom);color:var(--on-tom)}
+.acct-b[data-st="sync"] svg{animation:acctp 1.2s ease-in-out infinite}
+.acct-b[data-st="err"]::after{content:"";position:absolute;top:0;right:0;border:2px solid var(--bg);width:8px;height:8px;border-radius:50%;background:#d9822b}
+@keyframes acctp{50%{opacity:.4}}
+.acct-st{display:flex;align-items:center;gap:8px}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ido)}
+.dot.ok{background:#4f9a5c}.dot.err{background:#d9822b}.dot.sync{background:var(--tom);animation:acctp 1.2s ease-in-out infinite}

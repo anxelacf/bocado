@@ -6,4 +6,6 @@ Abre la web publicada en GitHub Pages y añádela a la pantalla de inicio:
 - iPhone (Safari): Compartir → Añadir a pantalla de inicio.
 - Android (Chrome): menú ⋮ → Instalar aplicación.
 
-Los datos y fotos se guardan en cada dispositivo. Usa Menú → Copia de seguridad para pasarlos de uno a otro.
+Inicia sesión con tu correo y una contraseña (icono de persona en la barra de búsqueda) y tus sitios, notas y fotos se guardan en la nube (Supabase) y aparecen en todos tus dispositivos. Sin iniciar sesión, todo se queda solo en el dispositivo.
+
+La base de datos se prepara con `supabase/configurar.sql` y la conexión está en `config.js`.
