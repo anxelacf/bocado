@@ -146,6 +146,18 @@ const Cloud = {
     const B = window.Capacitor?.Plugins?.Browser;
     if (this.native() && B) await B.open({ url, presentationStyle: 'popover' }); else location.href = url;
   },
+  /* Apple en el iPhone: hoja nativa de Apple y Supabase valida el token (sin clave secreta) */
+  async apple() {
+    const P = window.Capacitor?.Plugins?.SignInWithApple;
+    if (!this.native() || !P) throw new Error('Iniciar sesión con Apple solo está disponible en la app del iPhone');
+    const raw = this.b64url(crypto.getRandomValues(new Uint8Array(24)));
+    const hashed = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)))].map(b => b.toString(16).padStart(2, '0')).join('');
+    let res;
+    try { res = await P.authorize({ clientId: CFG.appleClientId || 'com.anxelacf.bocado', redirectURI: '', scopes: 'email name', state: '', nonce: hashed }); }
+    catch (e) { if (/cancel|1001/i.test(String(e?.message || e?.code || e))) return false; throw e; }
+    const r = await this.api('/auth/v1/token?grant_type=id_token', this.json({ provider: 'apple', id_token: res.response.identityToken, nonce: raw }), false);
+    this.setSess(await r.json()); this.paint(); return true;
+  },
   async finishOAuth(url) {
     const u = new URL(url), code = u.searchParams.get('code'), err = u.searchParams.get('error_description') || new URLSearchParams(u.hash.slice(1)).get('error_description');
     if (!code && !err) return false;
@@ -1134,7 +1146,8 @@ function openAccount() {
   $('#af').onsubmit = e => { e.preventDefault(); go(false); };
   $('#anew').onclick = () => go(true);
   $$('[data-sso]', $('#af')).forEach(b => b.onclick = async () => {
-    try { await Cloud.oauth(b.dataset.sso, done); } catch (err) { toast('No se pudo entrar: ' + (err.message || '')); } });
+    try { if (b.dataset.sso === 'apple') { if (await Cloud.apple()) await done(); } else await Cloud.oauth(b.dataset.sso, done); }
+    catch (err) { toast(/solo está disponible/.test(err.message) ? err.message : 'No se pudo entrar: ' + (err.message || '')); } });
 }
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openInstall() {

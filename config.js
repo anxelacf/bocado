@@ -3,4 +3,7 @@
 window.MAPETITO_CLOUD = {
   url: 'https://hhcbuparhntgkiajhere.supabase.co',
   key: 'sb_publishable_ySwRIfjUq5I29QPOvwfLow_cmiSiMka',
+  providers: ['apple', 'google'],  // botones de acceso con Apple y Google
+  appleClientId: 'com.anxelacf.bocado',  // bundle id de la app de iPhone
+  appRedirect: 'mapetito://login',  // vuelta a la app tras entrar con Google
 };
