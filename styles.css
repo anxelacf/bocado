@@ -338,3 +338,8 @@ body.dragging .bs{transition:none}
 .acct-st{display:flex;align-items:center;gap:8px}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ido)}
 .dot.ok{background:#4f9a5c}.dot.err{background:#d9822b}.dot.sync{background:var(--tom);animation:acctp 1.2s ease-in-out infinite}
+.stack{display:grid;gap:10px}
+.stack .btn{width:100%}
+.stack .btn svg{width:20px;height:20px;fill:currentColor}
+.or{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:14px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line,rgba(127,127,127,.25))}

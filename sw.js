@@ -1,4 +1,4 @@
-const V = 'mapetito-v21';
+const V = 'mapetito-v22';
 const TILES = 'mapetito-tiles';
 const SHELL = ['./', 'index.html', 'config.js', 'app.js', 'styles.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css', 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
