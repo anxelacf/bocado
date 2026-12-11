@@ -331,9 +331,9 @@ body.dragging .bs{transition:none}
 /* cuenta y nube */
 .searchbox .acct-b{flex:none;width:36px;height:36px;position:relative;background:var(--bg2);color:var(--mute)}
 .searchbox .acct-b svg{width:20px;height:20px}
-.acct-b[data-st="ok"],.acct-b[data-st="idle"],.acct-b[data-st="sync"],.acct-b[data-st="err"]{background:var(--tom);color:var(--on-tom)}
-.acct-b[data-st="sync"] svg{animation:acctp 1.2s ease-in-out infinite}
-.acct-b[data-st="err"]::after{content:"";position:absolute;top:0;right:0;border:2px solid var(--bg);width:8px;height:8px;border-radius:50%;background:#d9822b}
+.acct-b[data-st="on"]{background:var(--tom);color:var(--on-tom)}
+.acct-b.has-av{background-size:cover;background-position:center;box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--tom)}
+.acct-b.has-av svg{display:none}
 @keyframes acctp{50%{opacity:.4}}
 .acct-st{display:flex;align-items:center;gap:8px}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ido)}
@@ -357,3 +357,28 @@ body.dragging .bs{transition:none}
 .login .btn.sso{background:transparent;border:1px solid var(--line);color:var(--ink);font-weight:600}
 .login .btn.sso.apple{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .login .or{margin:2px 0}
+.legal{font-size:13px;color:var(--mute);text-align:center;margin:2px 0 0;line-height:1.45}
+.legal a{color:var(--mute);text-decoration:underline}
+.linkdel{border:0;background:none;color:#c0392b;font-weight:600;font-size:15px;padding:6px;align-self:center;justify-self:center}
+/* perfil */
+.prof{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:26px}
+.prof .lx{position:absolute;top:12px;right:12px;width:34px;height:34px}
+.pav{position:relative;width:104px;height:104px;border-radius:50%;border:0;padding:0;background:linear-gradient(160deg,var(--tom-hi),var(--tom));color:var(--on-tom);display:grid;place-items:center;box-shadow:0 10px 28px rgba(var(--tom-rgb),.28);margin-bottom:8px}
+.pav .pimg{position:absolute;inset:0;border-radius:50%;background-size:cover;background-position:center}
+.pav .pini{font-size:42px;font-weight:800;letter-spacing:-.02em}
+.pav i{position:absolute;right:-2px;bottom:-2px;width:34px;height:34px;border-radius:50%;background:var(--bg);display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.pav i svg{width:18px;height:18px;fill:var(--ink)}
+.pname{border:0;background:transparent;text-align:center;font-size:26px;font-weight:800;letter-spacing:-.03em;color:var(--ink);width:100%;outline:0;padding:2px 8px;border-radius:10px}
+.pname:focus{background:var(--bg2)}
+.pname::placeholder{color:var(--mute);font-weight:700}
+.pmail{color:var(--mute);font-size:15px;margin-top:-4px}
+.pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;margin:16px 0 6px}
+.pstats div{background:var(--bg2);border-radius:16px;padding:12px 6px;display:flex;flex-direction:column;align-items:center}
+.pstats b{font-size:24px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pstats span{font-size:13px;color:var(--mute)}
+.pmenu{width:100%;margin-top:10px}
+.pmenu button{width:100%}
+.pmenu button span:not(.tag){flex:1}
+.pmenu .chev{width:18px;height:18px;fill:var(--mute)}
+.pout{width:100%;margin-top:14px;min-height:52px;border-radius:16px}
+.prof .linkdel{margin-top:4px}

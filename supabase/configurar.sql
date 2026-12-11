@@ -19,3 +19,14 @@ drop policy if exists "fotos propias" on storage.objects;
 create policy "fotos propias" on storage.objects for all to authenticated
   using (bucket_id = 'fotos' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'fotos' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 3) Borrar la propia cuenta desde la app (lo exigen Apple y Google)
+create or replace function public.borrar_mi_cuenta() returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'sin sesión'; end if;
+  delete from public.mapetito where user_id = auth.uid();
+  delete from auth.users where id = auth.uid();
+end $$;
+revoke all on function public.borrar_mi_cuenta() from public, anon;
+grant execute on function public.borrar_mi_cuenta() to authenticated;
