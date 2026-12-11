@@ -26,6 +26,7 @@ const ico = {
   save: '<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5zm7-3 6-6-1.4-1.4-3.6 3.6V3h-2v10.2L7.4 9.6 6 11z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M19.4 10A7.5 7.5 0 0 0 5.2 8 6 6 0 0 0 6 20h13a5 5 0 0 0 .4-10z"/></svg>',
   phoneapp: '<svg viewBox="0 0 24 24"><path d="M7 1h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 4v14h10V5z"/></svg>',
 };
 const FORK = '<svg viewBox="0 0 24 24"><path d="M7 2v7.2A2.8 2.8 0 0 0 9 12v10h2V12a2.8 2.8 0 0 0 2-2.8V2h-1.6v7h-1.1V2H8.7v7H7.6V2zm11 0c-1.9 0-3.4 2.5-3.4 6.2v5H17V22h2V2z"/></svg>';
@@ -39,7 +40,7 @@ const EXTRAS = ['Terraza', 'Opciones veganas', 'Sin gluten', 'Hay que reservar',
 const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los datos guardados
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
-const save = () => { try { localStorage.setItem(LSK, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: almacenamiento lleno'); } };
+const save = () => { const ch = track(); try { localStorage.setItem(LSK, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: almacenamiento lleno'); } if (ch) Cloud.queue(); };
 try { navigator.storage?.persist?.(); } catch (e) {}
 
 /* imágenes en IndexedDB */
@@ -48,9 +49,11 @@ const idb = () => dbp ||= new Promise((res, rej) => { const r = indexedDB.open('
 const tx = async (mode, fn) => { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('img', mode); const st = t.objectStore('img'); const out = fn(st); t.oncomplete = () => res(out?.result); t.onerror = () => rej(t.error); }); };
 const putImg = (id, blob) => tx('readwrite', st => st.put(blob, id));
 const getImg = id => tx('readonly', st => st.get(id));
-const delImg = id => tx('readwrite', st => st.delete(id));
+const delImg = id => { Cloud.remove(id); return tx('readwrite', st => st.delete(id)); };
+/* si la foto no está en este dispositivo pero sí en la nube, la trae */
+const getImgAny = async id => (await getImg(id).catch(() => null)) || (Cloud.on ? await Cloud.download(id).catch(() => null) : null);
 const urlCache = new Map();
-async function imgURL(id) { if (urlCache.has(id)) return urlCache.get(id); const b = await getImg(id).catch(() => null); if (!b) return ''; const u = URL.createObjectURL(b); urlCache.set(id, u); return u; }
+async function imgURL(id) { if (urlCache.has(id)) return urlCache.get(id); const b = await getImgAny(id); if (!b) return ''; const u = URL.createObjectURL(b); urlCache.set(id, u); return u; }
 async function hydrate(root = document) { for (const el of $$('[data-img]', root)) { const u = await imgURL(el.dataset.img); if (u) el.style.backgroundImage = `url("${u}")`; } }
 function compress(file, max = 1600, q = .82) {
   return new Promise((res, rej) => {
@@ -68,6 +71,107 @@ function fixPlace(p) {
   return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', tipos: [], momentos: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
+
+/* ============ cuenta y nube (Supabase) ============ */
+/* Cada sitio lleva «mod» (última edición) y los borrados dejan una marca en S.del,
+   así se pueden juntar los datos de varios dispositivos sin perder nada. */
+S.del ||= {}; S.delLists ||= {}; S.listAdd ||= {};
+const pStr = p => { const { mod, ...r } = p; return JSON.stringify(r); };
+let snap = new Map(S.places.map(p => [p.id, pStr(p)])), prevLists = [...S.lists];
+function track() {
+  const now = Date.now(), seen = new Set(); let ch = false;
+  for (const p of S.places) { seen.add(p.id); const s = pStr(p); if (snap.get(p.id) !== s) { p.mod = now; snap.set(p.id, s); delete S.del[p.id]; ch = true; } }
+  for (const id of [...snap.keys()]) if (!seen.has(id)) { S.del[id] = now; snap.delete(id); ch = true; }
+  for (const l of S.lists) if (!prevLists.includes(l)) { S.listAdd[l] = now; ch = true; }
+  for (const l of prevLists) if (!S.lists.includes(l)) { S.delLists[l] = now; ch = true; }
+  prevLists = [...S.lists]; return ch;
+}
+const pTime = p => p.mod || p.created || 0;
+const maxMerge = (a = {}, b = {}) => { const o = { ...a }; for (const [k, v] of Object.entries(b)) o[k] = Math.max(v, o[k] || 0); return o; };
+function mergeData(R) {
+  if (!R) return false;
+  const before = JSON.stringify([S.places, S.lists]);
+  S.del = maxMerge(S.del, R.del); S.delLists = maxMerge(S.delLists, R.delLists); S.listAdd = maxMerge(S.listAdd, R.listAdd);
+  const m = new Map();
+  for (const p of R.places || []) m.set(p.id, p);
+  for (const p of S.places) { const o = m.get(p.id); if (!o || pTime(p) >= pTime(o)) m.set(p.id, p); }
+  S.places = [...m.values()].filter(p => !(S.del[p.id] >= pTime(p))).map(fixPlace);
+  S.lists = [...new Set([...S.lists, ...(R.lists || [])])].filter(l => !(S.delLists[l] > (S.listAdd[l] || 0)));
+  if (!S.settings.gkey && R.settings?.gkey) S.settings.gkey = R.settings.gkey;
+  snap = new Map(S.places.map(p => [p.id, pStr(p)])); prevLists = [...S.lists];
+  try { localStorage.setItem(LSK, JSON.stringify(S)); } catch (e) {}
+  return before !== JSON.stringify([S.places, S.lists]);
+}
+
+const CFG = window.MAPETITO_CLOUD || {};
+const Cloud = {
+  sess: (() => { try { return JSON.parse(localStorage.getItem('mapetito.sess')); } catch (e) { return null; } })(),
+  status: 'idle', last: +localStorage.getItem('mapetito.last') || 0, err: '', timer: null, busy: null, again: false, refreshing: null,
+  get ready() { return !!(CFG.url && CFG.key); },
+  get on() { return this.ready && !!this.sess; },
+  base() { return CFG.url.replace(/\/+$/, ''); },
+  setSess(j) {
+    this.sess = j ? { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, email: j.user?.email || this.sess?.email, uid: j.user?.id || this.sess?.uid } : null;
+    j ? localStorage.setItem('mapetito.sess', JSON.stringify(this.sess)) : localStorage.removeItem('mapetito.sess');
+  },
+  async token() {
+    if (!this.sess) return null;
+    if (Date.now() < this.sess.exp - 60000) return this.sess.at;
+    this.refreshing ||= fetch(this.base() + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: this.sess.rt }) })
+      .then(async r => { if (r.ok) this.setSess(await r.json()); else if (r.status >= 400 && r.status < 500) { this.setSess(null); this.paint(); } })
+      .finally(() => this.refreshing = null);
+    await this.refreshing; return this.sess?.at || null;
+  },
+  async api(path, opt = {}, auth = true) {
+    const headers = { apikey: CFG.key, ...(opt.headers || {}) };
+    if (auth) { const t = await this.token(); if (!t) throw new Error('Tienes que volver a iniciar sesión'); headers.Authorization = 'Bearer ' + t; }
+    const r = await fetch(this.base() + path, { ...opt, headers });
+    if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.msg || j.message || j.error_description || j.error || ''; } catch (e) {} const er = new Error(m || 'Error ' + r.status); er.status = r.status; throw er; }
+    return r;
+  },
+  json: b => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
+  sendCode(email) { return this.api('/auth/v1/otp', this.json({ email, create_user: true }), false); },
+  async verify(email, code) { const r = await this.api('/auth/v1/verify', this.json({ type: 'email', email, token: code }), false); this.setSess(await r.json()); },
+  logout() { const t = this.sess?.at; if (t) fetch(this.base() + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + t } }).catch(() => {}); this.setSess(null); this.status = 'idle'; this.paint(); },
+  /* fotos */
+  path(id) { return `fotos/${this.sess.uid}/${id}.jpg`; },
+  upKey() { return 'mapetito.up.' + this.sess.uid; },
+  up() { try { return new Set(JSON.parse(localStorage.getItem(this.upKey()) || '[]')); } catch (e) { return new Set(); } },
+  setUp(s) { localStorage.setItem(this.upKey(), JSON.stringify([...s])); },
+  async download(id) { const r = await this.api('/storage/v1/object/authenticated/' + this.path(id)); const b = await r.blob(); await putImg(id, b); const s = this.up(); s.add(id); this.setUp(s); return b; },
+  remove(id) { if (!this.on) return; const s = this.up(); s.delete(id); this.setUp(s); this.api('/storage/v1/object/fotos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [`${this.sess.uid}/${id}.jpg`] }) }).catch(() => {}); },
+  async uploadAll() {
+    const s = this.up(), todo = S.places.flatMap(allImgs).filter(id => !s.has(id)); let n = 0;
+    for (const id of todo) {
+      const b = await getImg(id).catch(() => null); if (!b) continue;
+      if (todo.length > 3) { this.err = ''; this.note = `Subiendo fotos ${++n} de ${todo.length}…`; this.paint(); }
+      await this.api('/storage/v1/object/' + this.path(id), { method: 'POST', headers: { 'Content-Type': b.type || 'image/jpeg', 'x-upsert': 'true' }, body: b });
+      s.add(id); this.setUp(s);
+    }
+    this.note = '';
+  },
+  /* sincronizar: traer, juntar, subir fotos y guardar en la nube */
+  queue(ms = 2500) { if (!this.on) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), ms); },
+  async sync() {
+    if (!this.on) return;
+    if (this.busy) { this.again = true; return this.busy; }
+    this.status = 'sync'; this.paint();
+    this.busy = (async () => {
+      try {
+        const r = await this.api(`/rest/v1/mapetito?select=data&user_id=eq.${this.sess.uid}`);
+        const rows = await r.json();
+        if (mergeData(rows[0]?.data)) { renderAll(); if (UI.view === 'place' && UI.pid && byId(UI.pid)) openDetail(UI.pid, UI.back); }
+        await this.uploadAll();
+        const data = { places: S.places, lists: S.lists, del: S.del, delLists: S.delLists, listAdd: S.listAdd, settings: { gkey: S.settings.gkey } };
+        await this.api('/rest/v1/mapetito', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: this.sess.uid, data, updated_at: new Date().toISOString() }) });
+        this.status = 'ok'; this.err = ''; this.last = Date.now(); localStorage.setItem('mapetito.last', this.last);
+      } catch (e) { this.status = 'err'; this.note = ''; this.err = navigator.onLine === false ? 'Sin conexión: se guardará cuando vuelva' : e.message; }
+    })();
+    await this.busy; this.busy = null; this.paint();
+    if (this.again) { this.again = false; this.queue(500); }
+  },
+  paint() { const el = $('#acctState'); if (el) el.innerHTML = acctState(); $$('[data-bs="acct"]').forEach(b => b.dataset.st = this.on ? this.status : 'off'); },
+};
 const byId = id => S.places.find(p => p.id === id);
 const gmapsLink = p => p.g?.uri || p.gmaps || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.name, p.address].filter(Boolean).join(', ')) + (p.g?.placeId ? '&query_place_id=' + p.g.placeId : ''));
 const igSearch = p => 'https://www.google.com/search?q=' + encodeURIComponent(`${p.name} ${p.city || p.barrio || ''} instagram`);
@@ -477,6 +581,7 @@ $('.grab', bs).addEventListener('click', () => bsSet({ peek: 'half', half: 'full
 bsTop.addEventListener('click', e => { const a = e.target.closest('[data-bs]')?.dataset.bs;
   if (a === 'close' || a === 'back') { leaveView(); bsClose(); }
   else if (a === 'add') openForm();
+  else if (a === 'acct') openAccount();
   else if (!a && UI.state === 'peek' && !e.target.closest('button')) bsSet('half'); });
 
 /* pestañas */
@@ -489,7 +594,7 @@ $('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-
 /* --- vista: Guardados --- */
 function showSaved(state) {
   UI.view = 'saved'; UI.back = null; UI.pid = null; M.clearTemp(); if (selId) { selId = null; M.setMarkers(M.last); }
-  bsShow(headRow('Guardados', savedSub(), `<button class="add-s" data-bs="add">+ Añadir</button>`),
+  bsShow(headRow('Guardados', savedSub(), `<button class="icon-btn acct-b" data-bs="acct" data-st="${Cloud.on ? Cloud.status : 'off'}" aria-label="Cuenta y nube">${ico.cloud}</button><button class="add-s" data-bs="add">+ Añadir</button>`),
     `<div class="quick" id="quick"></div><div class="tools"><button class="filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button><button class="mini" data-fit>Ver todos en el mapa</button></div><div id="filters" class="filters" hidden></div><div id="list" class="list"></div>`, state);
   renderQuick(); renderFilters(); renderList();
 }
@@ -916,15 +1021,16 @@ function submitForm() {
 /* ============ menú, ajustes, copia ============ */
 function openMenu() {
   openDlg(`<div class="pad"><h3 style="font-size:22px;margin-bottom:10px">Mapetito</h3><div class="menu">
+    <button data-m="acct">${ico.cloud} Cuenta y nube ${Cloud.on ? '<span class="tag d">activa</span>' : ''}</button>
     <button data-m="recs">${ico.people} Ranking de recomendadores</button>
     <button data-m="lists">${ico.list} Mis listas</button>
     <button data-m="google">${ico.key} Conectar Google Maps ${S.settings.gkey ? '<span class="tag d">activo</span>' : ''}</button>
     <button data-m="install">${ico.phoneapp} Instalar como app</button>
     <button data-m="export">${ico.save} Hacer copia de seguridad</button>
     <button data-m="import">${ico.save.replace('viewBox', 'style="transform:rotate(180deg)" viewBox')} Restaurar copia</button></div>
-    <p class="muted" style="margin-top:12px">Tus datos y fotos se guardan solo en este dispositivo. Haz copias de vez en cuando para pasarlas a otro móvil u ordenador.</p></div>`);
+    <p class="muted" style="margin-top:12px">${Cloud.on ? 'Tus datos y fotos se guardan en la nube y en este dispositivo.' : 'Tus datos y fotos se guardan solo en este dispositivo. Inicia sesión en «Cuenta y nube» para tenerlos a salvo y en todos tus dispositivos.'}</p></div>`);
   $('#dlgBody').onclick = e => { const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; $('#dlgBody').onclick = null;
-    ({ recs: openRanking, lists: openLists, google: openGoogle, install: openInstall, export: doExport, import: () => { closeDlg(); $('#importFile').click(); } })[m](); };
+    ({ acct: openAccount, recs: openRanking, lists: openLists, google: openGoogle, install: openInstall, export: doExport, import: () => { closeDlg(); $('#importFile').click(); } })[m](); };
 }
 function openRanking() {
   const map = new Map();
@@ -954,6 +1060,51 @@ function openGoogle() {
   $('#gdel')?.addEventListener('click', () => { S.settings.gkey = ''; save(); location.reload(); });
   $('#gform').onsubmit = e => { e.preventDefault(); S.settings.gkey = $('#gk').value.trim(); save(); location.reload(); };
 }
+/* ============ cuenta ============ */
+function ago(t) { if (!t) return 'nunca'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+function acctState() {
+  if (Cloud.note) return `<span class="dot sync"></span>${esc(Cloud.note)}`;
+  if (Cloud.status === 'sync') return '<span class="dot sync"></span>Sincronizando…';
+  if (Cloud.status === 'err') return `<span class="dot err"></span>No se pudo sincronizar: ${esc(Cloud.err)}`;
+  return `<span class="dot ok"></span>Todo guardado en la nube · ${ago(Cloud.last)}`;
+}
+function openAccount() {
+  const head = `<div class="row" style="justify-content:space-between"><h2>Cuenta y nube</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
+  if (!Cloud.ready) return openDlg(`<div class="pad form">${head}<p class="muted" style="margin:0">La nube todavía no está activada en esta versión de Mapetito. En cuanto lo esté podrás iniciar sesión aquí con tu correo.</p></div>`);
+  if (Cloud.on) {
+    openDlg(`<div class="pad form">${head}<p style="margin:0">Has iniciado sesión como <b>${esc(Cloud.sess.email || '')}</b>.</p>
+      <p class="muted" style="margin:0">Tus sitios, notas y fotos se guardan solos en la nube. Entra con el mismo correo en otro móvil u ordenador y los verás allí.</p>
+      <div class="note acct-st" id="acctState">${acctState()}</div>
+      <div class="actions"><button class="btn ghost" id="aout">Cerrar sesión</button><button class="btn pri" id="async">Sincronizar ahora</button></div></div>`);
+    $('#async').onclick = () => Cloud.sync();
+    $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada. Tus datos siguen en este dispositivo'); } };
+    return;
+  }
+  let email = localStorage.getItem('mapetito.email') || '';
+  const step1 = () => {
+    openDlg(`<form class="pad form" id="af">${head}<p class="muted" style="margin:0">Inicia sesión para guardar tus sitios, notas y fotos en la nube y tenerlos en cualquier dispositivo. Lo que ya tienes aquí se sube sin perder nada.</p>
+      <div class="fl"><label for="ae">Tu correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="email" autocapitalize="off" spellcheck="false" required></div>
+      <div class="actions"><button class="btn pri" id="ab">Enviarme un código</button></div></form>`);
+    $('#af').onsubmit = async e => { e.preventDefault(); email = $('#ae').value.trim().toLowerCase(); if (!email) return;
+      const b = $('#ab'); b.disabled = true; b.textContent = 'Enviando…';
+      try { await Cloud.sendCode(email); localStorage.setItem('mapetito.email', email); step2(); }
+      catch (err) { b.disabled = false; b.textContent = 'Enviarme un código'; toast(err.status === 429 ? 'Has pedido muchos códigos seguidos. Espera un poco' : 'No se pudo enviar el código: ' + err.message); } };
+  };
+  const step2 = () => {
+    openDlg(`<form class="pad form" id="af">${head}<p style="margin:0">Te hemos enviado un código a <b>${esc(email)}</b>. Escríbelo aquí.</p>
+      <div class="fl"><label for="ac">Código</label><input class="inp code-inp" id="ac" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" required></div>
+      <p class="muted" style="margin:0">¿No llega? Mira en la carpeta de spam o <button type="button" class="linkb" id="aback">cambia el correo</button>.</p>
+      <div class="actions"><button class="btn pri" id="ab">Entrar</button></div></form>`);
+    $('#ac').focus();
+    $('#aback').onclick = step1;
+    $('#af').onsubmit = async e => { e.preventDefault(); const code = $('#ac').value.replace(/\D/g, ''); if (code.length < 6) return toast('El código tiene al menos 6 números');
+      const b = $('#ab'); b.disabled = true; b.textContent = 'Entrando…';
+      try { await Cloud.verify(email, code); closeDlg(); toast('¡Dentro! Subiendo tus datos a la nube…'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
+        toast(Cloud.status === 'ok' ? 'Tus datos ya están en la nube' : 'Has entrado, pero no se pudo sincronizar todavía'); }
+      catch (err) { b.disabled = false; b.textContent = 'Entrar'; toast(/expired|invalid/i.test(err.message) ? 'Código incorrecto o caducado' : 'No se pudo entrar: ' + err.message); } };
+  };
+  step1();
+}
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openInstall() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
@@ -967,7 +1118,7 @@ function openInstall() {
 const blobToData = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 async function doExport() {
   closeDlg(); toast('Preparando copia…');
-  const imgs = {}; for (const p of S.places) for (const id of allImgs(p)) { const b = await getImg(id).catch(() => null); if (b) imgs[id] = await blobToData(b); }
+  const imgs = {}; for (const p of S.places) for (const id of allImgs(p)) { const b = await getImgAny(id); if (b) imgs[id] = await blobToData(b); }
   const blob = new Blob([JSON.stringify({ app: 'mapetito', v: 1, date: new Date().toISOString(), data: S, imgs })], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `mapetito-copia-${today()}.json`; document.body.append(a); a.click(); a.remove();
   toast('Copia descargada');
@@ -996,6 +1147,9 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   M.setMarkers(filtered());
   if (S.places.length && !S.settings.view) M.fit(S.places);
   Loc.start(true, true);
+  if (Cloud.on) Cloud.sync();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
+  addEventListener('online', () => Cloud.queue(300));
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 }
