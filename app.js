@@ -171,7 +171,7 @@ const Cloud = {
     await this.busy; this.busy = null; this.paint();
     if (this.again) { this.again = false; this.queue(500); }
   },
-  paint() { const el = $('#acctState'); if (el) el.innerHTML = acctState(); $$('[data-bs="acct"]').forEach(b => b.dataset.st = this.on ? this.status : 'off'); },
+  paint() { const el = $('#acctState'); if (el) el.innerHTML = acctState(); const b = $('#acctBtn'); if (b) b.dataset.st = this.on ? this.status : 'off'; },
 };
 const byId = id => S.places.find(p => p.id === id);
 const gmapsLink = p => p.g?.uri || p.gmaps || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.name, p.address].filter(Boolean).join(', ')) + (p.g?.placeId ? '&query_place_id=' + p.g.placeId : ''));
@@ -582,7 +582,6 @@ $('.grab', bs).addEventListener('click', () => bsSet({ peek: 'half', half: 'full
 bsTop.addEventListener('click', e => { const a = e.target.closest('[data-bs]')?.dataset.bs;
   if (a === 'close' || a === 'back') { leaveView(); bsClose(); }
   else if (a === 'add') openForm();
-  else if (a === 'acct') openAccount();
   else if (!a && UI.state === 'peek' && !e.target.closest('button')) bsSet('half'); });
 
 /* pestañas */
@@ -595,7 +594,7 @@ $('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-
 /* --- vista: Guardados --- */
 function showSaved(state) {
   UI.view = 'saved'; UI.back = null; UI.pid = null; M.clearTemp(); if (selId) { selId = null; M.setMarkers(M.last); }
-  bsShow(headRow('Guardados', savedSub(), `<button class="icon-btn acct-b" data-bs="acct" data-st="${Cloud.on ? Cloud.status : 'off'}" aria-label="Cuenta y nube">${ico.cloud}</button><button class="add-s" data-bs="add">+ Añadir</button>`),
+  bsShow(headRow('Guardados', savedSub(), `<button class="add-s" data-bs="add">+ Añadir</button>`),
     `<div class="quick" id="quick"></div><div class="tools"><button class="filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button><button class="mini" data-fit>Ver todos en el mapa</button></div><div id="filters" class="filters" hidden></div><div id="list" class="list"></div>`, state);
   renderQuick(); renderFilters(); renderList();
 }
@@ -733,6 +732,8 @@ qEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault
 qEl.addEventListener('focus', () => { closeLayers(); if (UI.view && UI.state !== 'hidden') bsSet('peek'); renderSugg(); });
 qEl.addEventListener('blur', () => setTimeout(renderSugg, 150));
 $('#qClear').addEventListener('mousedown', e => e.preventDefault());
+$('#acctBtn').addEventListener('mousedown', e => e.preventDefault());
+$('#acctBtn').onclick = () => { qEl.blur(); openAccount(); };
 $('#qClear').onclick = () => { qEl.value = ''; UI.sres = null; renderSugg(); qEl.focus(); };
 $('#sugg').addEventListener('mousedown', e => e.preventDefault());
 $('#sugg').addEventListener('click', e => {
@@ -1144,7 +1145,7 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   M.setMarkers(filtered());
   if (S.places.length && !S.settings.view) M.fit(S.places);
   Loc.start(true, true);
-  if (Cloud.on) Cloud.sync();
+  Cloud.paint(); if (Cloud.on) Cloud.sync();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
   addEventListener('online', () => Cloud.queue(300));
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
