@@ -138,7 +138,7 @@ const Cloud = {
   },
   json: b => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
   async signIn(email, password) { const r = await this.api('/auth/v1/token?grant_type=password', this.json({ email, password }), false); this.setSess(await r.json()); },
-  async signUp(email, password) { const r = await this.api('/auth/v1/signup', this.json({ email, password }), false); const j = await r.json();
+  async signUp(email, password, name) { const r = await this.api('/auth/v1/signup', this.json({ email, password, data: name ? { name } : {} }), false); const j = await r.json();
     if (!j.access_token) throw new Error('Revisa tu correo para confirmar la cuenta y luego entra'); this.setSess(j); },
   /* Google y Apple: se abre su página de acceso y vuelve a la app con un código (PKCE) */
   native: () => !!window.Capacitor?.isNativePlatform?.(),
@@ -163,7 +163,10 @@ const Cloud = {
     try { res = await P.authorize({ clientId: CFG.appleClientId || 'com.anxelacf.bocado', redirectURI: '', scopes: 'email name', state: '', nonce: hashed }); }
     catch (e) { if (/cancel|1001/i.test(String(e?.message || e?.code || e))) return false; throw e; }
     const r = await this.api('/auth/v1/token?grant_type=id_token', this.json({ provider: 'apple', id_token: res.response.identityToken, nonce: raw }), false);
-    this.setSess(await r.json()); this.paint(); return true;
+    this.setSess(await r.json());
+    const nm = [res.response.givenName, res.response.familyName].filter(Boolean).join(' ');
+    if (nm && !S.profile.name) { S.profile.name = nm; save(); }
+    this.paint(); return true;
   },
   async finishOAuth(url) {
     const u = new URL(url), code = u.searchParams.get('code'), err = u.searchParams.get('error_description') || new URLSearchParams(u.hash.slice(1)).get('error_description');
@@ -172,7 +175,7 @@ const Cloud = {
     if (err) { toast('No se pudo entrar: ' + err); return true; }
     const verifier = localStorage.getItem('mapetito.pkce'); localStorage.removeItem('mapetito.pkce');
     try { const r = await this.api('/auth/v1/token?grant_type=pkce', this.json({ auth_code: code, code_verifier: verifier }), false); this.setSess(await r.json()); this.paint();
-      if (this.onDone) await this.onDone(); else { toast('Sesión iniciada'); await this.sync(); renderAll(); } }
+      if (this.onDone) await this.onDone(); else { await this.sync(); renderAll(); if (!S.profile.name) askName(); else toast('Sesión iniciada'); } }
     catch (e) { toast('No se pudo entrar: ' + e.message); }
     return true;
   },
@@ -850,7 +853,7 @@ function ask(text, okLabel = 'Borrar') { return new Promise(res => { openDlg(`<d
   $('#dlgBody').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { $('#dlgBody').onclick = null; closeDlg(); res(a === 'yes'); } }; }); }
 let tt; function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(tt); tt = setTimeout(() => el.hidden = true, 3200); }
 sheet.addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#vform,#rform')) closeSheet(); });
-dlg.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeDlg(); });
+dlg.addEventListener('click', e => { if (e.target.closest('[data-close]') && !dlg.dataset.locked) closeDlg(); });
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('#viewer').hidden) $('#viewer').hidden = true; else if (!dlg.hidden) closeDlg(); else if (!sheet.hidden) closeSheet(); else if (!$('#layers').hidden) closeLayers(); else if (UI.view) { leaveView(); bsClose(); } });
 document.addEventListener('click', async e => { const ph = e.target.closest('[data-view]'); if (!ph || e.target.closest('.rm')) return; const u = ph.dataset.src || await imgURL(ph.dataset.view); if (u) { $('#viewerImg').src = u; $('#viewer').hidden = false; } });
 $('#viewer').addEventListener('click', () => $('#viewer').hidden = true);
@@ -1135,11 +1138,10 @@ function openProfile() {
     <button type="button" class="pav" id="pav" aria-label="Cambiar foto de perfil">${P.avatar ? `<span class="pimg" data-img="${esc(P.avatar)}"></span>` : `<span class="pini">${esc(ini)}</span>`}<i>${CAM}</i></button>
     <input class="pname" id="pname" value="${esc(P.name)}" placeholder="Tu nombre" maxlength="40" autocomplete="name" enterkeyhint="done" aria-label="Tu nombre">
     <div class="pmail">${esc(Cloud.sess.email || '')}</div>
-    <div class="pstats"><div><b>${n}</b><span>${n === 1 ? 'sitio' : 'sitios'}</span></div><div><b>${ido}</b><span>he ido</span></div><div><b>${fav}</b><span>${fav === 1 ? 'favorito' : 'favoritos'}</span></div></div>
+    <div class="pstats"><div><b>${n}</b><span>${n === 1 ? 'Sitio' : 'Sitios'}</span></div><div><b>${ido}</b><span>He ido</span></div><div><b>${fav}</b><span>${fav === 1 ? 'Favorito' : 'Favoritos'}</span></div></div>
     <div class="menu pmenu">
       <button data-pm="lists">${ico.list}<span>Mis listas</span>${CHEV}</button>
       <button data-pm="recs">${ico.people}<span>Quién acierta más</span>${CHEV}</button>
-      <button data-pm="google">${ico.key}<span>Google Maps</span>${S.settings.gkey ? '<span class="tag d">activo</span>' : ''}${CHEV}</button>
     </div>
     <button class="btn ghost pout" id="aout">Cerrar sesión</button>
     <button type="button" class="linkdel" id="adel">Borrar cuenta</button>
@@ -1154,7 +1156,7 @@ function openProfile() {
     const old = S.profile.avatar; S.profile.avatar = id; save(); if (old) delImg(old);
     Cloud.paint(); openProfile(); };
   $('#dlgBody').onclick = e => { const m = e.target.closest('[data-pm]')?.dataset.pm; if (!m) return; $('#dlgBody').onclick = null;
-    ({ lists: openLists, recs: openRanking, google: openGoogle })[m](); };
+    ({ lists: openLists, recs: openRanking })[m](); };
   $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
   $('#adel').onclick = async () => { closeDlg();
     if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
@@ -1165,40 +1167,56 @@ const GOOGLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="
 const APPLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5a10 10 0 0 0 1.4-2.8 4.3 4.3 0 0 1-2.3-4.1zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>';
 const LEGAL_URL = CFG.legalUrl || 'https://anxelacf.github.io/bocado/legal/';
 const LEGAL = `<p class="legal"><a href="${LEGAL_URL}privacidad.html" target="_blank" rel="noopener">Privacidad</a> · <a href="${LEGAL_URL}terminos.html" target="_blank" rel="noopener">Condiciones de uso</a></p>`;
-function openAccount() {
+function openAccount(mode = 'login') {
   const head = t => `<div class="row" style="justify-content:space-between"><h2>${t}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
   if (!Cloud.ready) return openDlg(`<div class="pad form">${head('Iniciar sesión')}<p class="muted" style="margin:0">Todavía no disponible.</p></div>`);
   if (Cloud.on) return openProfile();
   const email = localStorage.getItem('mapetito.email') || '';
   const prov = (CFG.providers || []).filter(p => p === 'google' || p === 'apple');
+  const reg = mode === 'signup';
   openDlg(`<form class="pad form login" id="af"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
-    <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>Inicia sesión en Mapetito</h2></div>
+    <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>${reg ? 'Crea tu cuenta' : 'Inicia sesión en Mapetito'}</h2></div>
+    ${reg ? `<div class="fl"><label for="an">Nombre</label><input class="inp" id="an" placeholder="Tu nombre" autocomplete="name" maxlength="40" required></div>` : ''}
     <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
-    <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password"></div>
-    <div class="stack"><button class="btn pri" id="ab">Entrar</button><button type="button" class="btn ghost" id="anew">Crear cuenta</button></div>
+    <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"></div>
+    <div class="stack">${reg ? '<button class="btn pri" id="ab">Crear cuenta</button><button type="button" class="btn ghost" id="anew">Ya tengo cuenta</button>'
+      : '<button class="btn pri" id="ab">Entrar</button><button type="button" class="btn ghost" id="anew">Crear cuenta</button>'}</div>
     ${prov.length ? `<div class="or"><span>o</span></div><div class="stack">
       ${prov.includes('apple') ? `<button type="button" class="btn sso apple" data-sso="apple">${APPLE_ICO} Continuar con Apple</button>` : ''}
       ${prov.includes('google') ? `<button type="button" class="btn sso" data-sso="google">${GOOGLE_ICO} Continuar con Google</button>` : ''}</div>` : ''}
     <p class="legal">Al continuar aceptas las <a href="${LEGAL_URL}terminos.html" target="_blank" rel="noopener">Condiciones de uso</a> y la <a href="${LEGAL_URL}privacidad.html" target="_blank" rel="noopener">Política de privacidad</a>.</p>
   </form>`);
-  const done = async () => { closeDlg(); toast('Sesión iniciada'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
-    if (Cloud.status !== 'ok') toast('Has entrado, pero no se pudo sincronizar todavía'); };
-  const go = async isNew => {
-    const em = $('#ae').value.trim().toLowerCase(), pw = $('#ap').value;
+  if (reg) $('#an').focus();
+  const done = async () => { closeDlg(); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state); Cloud.paint();
+    if (!S.profile.name) askName(); else toast('Sesión iniciada'); };
+  const go = async () => {
+    const nm = reg ? $('#an').value.trim() : '', em = $('#ae').value.trim().toLowerCase(), pw = $('#ap').value;
+    if (reg && !nm) { $('#an').focus(); return toast('Escribe tu nombre'); }
     if (!em || !em.includes('@')) return toast('Escribe tu correo');
     if (pw.length < 6) return toast('La contraseña necesita al menos 6 caracteres');
-    const b = isNew ? $('#anew') : $('#ab'), lbl = b.textContent; b.disabled = true; b.textContent = isNew ? 'Creando…' : 'Entrando…';
-    try { await (isNew ? Cloud.signUp(em, pw) : Cloud.signIn(em, pw)); localStorage.setItem('mapetito.email', em); await done(); }
+    const b = $('#ab'), lbl = b.textContent; b.disabled = true; b.textContent = reg ? 'Creando…' : 'Entrando…';
+    try { await (reg ? Cloud.signUp(em, pw, nm) : Cloud.signIn(em, pw)); localStorage.setItem('mapetito.email', em);
+      if (reg) { S.profile.name = nm; save(); } await done(); }
     catch (err) { b.disabled = false; b.textContent = lbl; const m = err.message || '';
       toast(/invalid login|invalid_credentials/i.test(m) ? 'Correo o contraseña incorrectos'
-        : /already registered|already exists/i.test(m) ? 'Ese correo ya tiene cuenta: pulsa «Entrar»'
+        : /already registered|already exists/i.test(m) ? 'Ese correo ya tiene cuenta: pulsa «Ya tengo cuenta»'
         : /weak|password should/i.test(m) ? 'Elige una contraseña más larga o más difícil'
         : 'No se pudo entrar: ' + m); } };
-  $('#af').onsubmit = e => { e.preventDefault(); go(false); };
-  $('#anew').onclick = () => go(true);
+  $('#af').onsubmit = e => { e.preventDefault(); go(); };
+  $('#anew').onclick = () => openAccount(reg ? 'login' : 'signup');
   $$('[data-sso]', $('#af')).forEach(b => b.onclick = async () => {
     try { if (b.dataset.sso === 'apple') { if (await Cloud.apple()) await done(); } else await Cloud.oauth(b.dataset.sso, done); }
     catch (err) { toast(/solo está disponible/.test(err.message) ? err.message : 'No se pudo entrar: ' + (err.message || '')); } });
+}
+/* nombre obligatorio: si al entrar con Apple o Google no llega, se pide */
+function askName() {
+  dlg.dataset.locked = '1';
+  openDlg(`<form class="pad form login" id="nf"><div class="lhead"><img src="icons/icon-192.png" alt=""><h2>¿Cómo te llamas?</h2></div>
+    <div class="fl"><label for="nn">Nombre</label><input class="inp" id="nn" placeholder="Tu nombre" autocomplete="name" maxlength="40" required></div>
+    <div class="stack"><button class="btn pri">Continuar</button></div></form>`);
+  $('#nn').focus();
+  $('#nf').onsubmit = e => { e.preventDefault(); const v = $('#nn').value.trim(); if (!v) return toast('Escribe tu nombre');
+    S.profile.name = v; save(); delete dlg.dataset.locked; closeDlg(); toast('¡Bienvenida, ' + v + '!'); };
 }
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openInstall() {
@@ -1245,7 +1263,7 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   Cloud.paint();
   window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', e => { if (/^mapetito:/.test(e.url)) Cloud.finishOAuth(e.url); });
   if (Cloud.ready && /[?&]code=|error_description=/.test(location.search + location.hash)) { const u = location.href; history.replaceState(null, '', location.pathname); await Cloud.finishOAuth(u); }
-  else if (Cloud.on) Cloud.sync();
+  else if (Cloud.on) Cloud.sync().then(() => { if (Cloud.on && !S.profile.name) askName(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
   addEventListener('online', () => Cloud.queue(300));
   setInterval(() => { if (document.visibilityState === 'visible') Cloud.queue(0); }, 15000);
