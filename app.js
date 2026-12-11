@@ -1110,7 +1110,7 @@ function openAccount() {
   const email = localStorage.getItem('mapetito.email') || '';
   const prov = (CFG.providers || []).filter(p => p === 'google' || p === 'apple');
   openDlg(`<form class="pad form login" id="af"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
-    <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>Iniciar sesión</h2></div>
+    <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>Inicia sesión en Mapetito</h2></div>
     <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
     <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password"></div>
     <div class="stack"><button class="btn pri" id="ab">Entrar</button><button type="button" class="btn ghost" id="anew">Crear cuenta</button></div>
