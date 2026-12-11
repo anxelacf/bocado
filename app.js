@@ -75,7 +75,9 @@ S.places = S.places.map(fixPlace);
 /* ============ cuenta (Supabase) ============ */
 /* Cada sitio lleva «mod» (última edición) y los borrados dejan una marca en S.del,
    así se pueden juntar los datos de varios dispositivos sin perder nada. */
-S.del ||= {}; S.delLists ||= {}; S.listAdd ||= {};
+S.del ||= {}; S.delLists ||= {}; S.listAdd ||= {}; S.profile ||= { name: '', avatar: '', mod: 0 };
+const profStr = () => { const { mod, ...r } = S.profile; return JSON.stringify(r); };
+let prevProf = profStr();
 const pStr = p => { const { mod, ...r } = p; return JSON.stringify(r); };
 let snap = new Map(S.places.map(p => [p.id, pStr(p)])), prevLists = [...S.lists];
 function track() {
@@ -84,13 +86,16 @@ function track() {
   for (const id of [...snap.keys()]) if (!seen.has(id)) { S.del[id] = now; snap.delete(id); ch = true; }
   for (const l of S.lists) if (!prevLists.includes(l)) { S.listAdd[l] = now; ch = true; }
   for (const l of prevLists) if (!S.lists.includes(l)) { S.delLists[l] = now; ch = true; }
-  prevLists = [...S.lists]; return ch;
+  prevLists = [...S.lists];
+  if (profStr() !== prevProf) { S.profile.mod = now; prevProf = profStr(); ch = true; }
+  return ch;
 }
 const pTime = p => p.mod || p.created || 0;
 const maxMerge = (a = {}, b = {}) => { const o = { ...a }; for (const [k, v] of Object.entries(b)) o[k] = Math.max(v, o[k] || 0); return o; };
 function mergeData(R) {
   if (!R) return false;
-  const before = JSON.stringify([S.places, S.lists]);
+  const before = JSON.stringify([S.places, S.lists, S.profile]);
+  if (R.profile && (R.profile.mod || 0) > (S.profile.mod || 0)) S.profile = { ...R.profile };
   S.del = maxMerge(S.del, R.del); S.delLists = maxMerge(S.delLists, R.delLists); S.listAdd = maxMerge(S.listAdd, R.listAdd);
   const m = new Map();
   for (const p of R.places || []) m.set(p.id, p);
@@ -98,9 +103,9 @@ function mergeData(R) {
   S.places = [...m.values()].filter(p => !(S.del[p.id] >= pTime(p))).map(fixPlace);
   S.lists = [...new Set([...S.lists, ...(R.lists || [])])].filter(l => !(S.delLists[l] > (S.listAdd[l] || 0)));
   if (!S.settings.gkey && R.settings?.gkey) S.settings.gkey = R.settings.gkey;
-  snap = new Map(S.places.map(p => [p.id, pStr(p)])); prevLists = [...S.lists];
+  snap = new Map(S.places.map(p => [p.id, pStr(p)])); prevLists = [...S.lists]; prevProf = profStr();
   try { localStorage.setItem(LSK, JSON.stringify(S)); } catch (e) {}
-  return before !== JSON.stringify([S.places, S.lists]);
+  return before !== JSON.stringify([S.places, S.lists, S.profile]);
 }
 
 const CFG = window.MAPETITO_CLOUD || {};
@@ -113,6 +118,8 @@ const Cloud = {
   setSess(j) {
     this.sess = j ? { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, email: j.user?.email || this.sess?.email, uid: j.user?.id || this.sess?.uid } : null;
     j ? localStorage.setItem('mapetito.sess', JSON.stringify(this.sess)) : localStorage.removeItem('mapetito.sess');
+    const meta = j?.user?.user_metadata; const nm = meta?.full_name || meta?.name;
+    if (nm && !S.profile.name) { S.profile.name = nm; save(); }
   },
   async token() {
     if (!this.sess) return null;
@@ -191,10 +198,9 @@ const Cloud = {
   async download(id) { const r = await this.api('/storage/v1/object/authenticated/' + this.path(id)); const b = await r.blob(); await putImg(id, b); const s = this.up(); s.add(id); this.setUp(s); return b; },
   remove(id) { if (!this.on) return; const s = this.up(); s.delete(id); this.setUp(s); this.api('/storage/v1/object/fotos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [`${this.sess.uid}/${id}.jpg`] }) }).catch(() => {}); },
   async uploadAll() {
-    const s = this.up(), todo = S.places.flatMap(allImgs).filter(id => !s.has(id)); let n = 0;
+    const s = this.up(), todo = [...S.places.flatMap(allImgs), S.profile.avatar].filter(id => id && !s.has(id)); let n = 0;
     for (const id of todo) {
       const b = await getImg(id).catch(() => null); if (!b) continue;
-      if (todo.length > 3) { this.err = ''; this.note = `Subiendo fotos ${++n} de ${todo.length}…`; this.paint(); }
       await this.api('/storage/v1/object/' + this.path(id), { method: 'POST', headers: { 'Content-Type': b.type || 'image/jpeg', 'x-upsert': 'true' }, body: b });
       s.add(id); this.setUp(s);
     }
@@ -212,15 +218,19 @@ const Cloud = {
         const rows = await r.json();
         if (mergeData(rows[0]?.data)) { renderAll(); if (UI.view === 'place' && UI.pid && byId(UI.pid)) openDetail(UI.pid, UI.back); }
         await this.uploadAll();
-        const data = { places: S.places, lists: S.lists, del: S.del, delLists: S.delLists, listAdd: S.listAdd, settings: { gkey: S.settings.gkey } };
+        const data = { places: S.places, lists: S.lists, del: S.del, delLists: S.delLists, listAdd: S.listAdd, profile: S.profile, settings: { gkey: S.settings.gkey } };
+        const js = JSON.stringify(data), pk = 'mapetito.pushed.' + this.sess.uid;
+        if (js !== localStorage.getItem(pk) || !rows.length) {
         await this.api('/rest/v1/mapetito', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: this.sess.uid, data, updated_at: new Date().toISOString() }) });
+        try { localStorage.setItem(pk, js); } catch (e) {} }
         this.status = 'ok'; this.err = ''; this.last = Date.now(); localStorage.setItem('mapetito.last', this.last);
       } catch (e) { this.status = 'err'; this.note = ''; this.err = navigator.onLine === false ? 'Sin conexión: se guardará cuando vuelva' : e.message; }
     })();
     await this.busy; this.busy = null; this.paint();
     if (this.again) { this.again = false; this.queue(500); }
   },
-  paint() { const el = $('#acctState'); if (el) el.innerHTML = acctState(); const b = $('#acctBtn'); if (b) b.dataset.st = this.on ? this.status : 'off'; },
+  async paint() { const b = $('#acctBtn'); if (!b) return; b.dataset.st = this.on ? 'on' : 'off';
+    const u = this.on && S.profile.avatar ? await imgURL(S.profile.avatar) : ''; b.classList.toggle('has-av', !!u); b.style.backgroundImage = u ? `url("${u}")` : ''; },
 };
 const byId = id => S.places.find(p => p.id === id);
 const gmapsLink = p => p.g?.uri || p.gmaps || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.name, p.address].filter(Boolean).join(', ')) + (p.g?.placeId ? '&query_place_id=' + p.g.placeId : ''));
@@ -1115,12 +1125,41 @@ function openGoogle() {
   $('#gform').onsubmit = e => { e.preventDefault(); S.settings.gkey = $('#gk').value.trim(); save(); location.reload(); };
 }
 /* ============ cuenta ============ */
-function ago(t) { if (!t) return 'nunca'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora mismo' : m < 60 ? `hace ${m} min` : new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
-function acctState() {
-  if (Cloud.note) return `<span class="dot sync"></span>${esc(Cloud.note)}`;
-  if (Cloud.status === 'sync') return '<span class="dot sync"></span>Sincronizando…';
-  if (Cloud.status === 'err') return `<span class="dot err"></span>No se pudo sincronizar: ${esc(Cloud.err)}`;
-  return `<span class="dot ok"></span>Todo guardado en la nube · ${ago(Cloud.last)}`;
+/* ============ perfil ============ */
+const CAM = '<svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>';
+const CHEV = '<svg viewBox="0 0 24 24" class="chev"><path d="m9.4 6 6 6-6 6L8 16.6l4.6-4.6L8 7.4z"/></svg>';
+function openProfile() {
+  const P = S.profile, n = S.places.length, ido = S.places.filter(p => p.estado === 'ido').length, fav = S.places.filter(p => p.fav).length;
+  const ini = (P.name || Cloud.sess.email || '?').trim().charAt(0).toUpperCase();
+  openDlg(`<div class="pad prof"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
+    <button type="button" class="pav" id="pav" aria-label="Cambiar foto de perfil">${P.avatar ? `<span class="pimg" data-img="${esc(P.avatar)}"></span>` : `<span class="pini">${esc(ini)}</span>`}<i>${CAM}</i></button>
+    <input class="pname" id="pname" value="${esc(P.name)}" placeholder="Tu nombre" maxlength="40" autocomplete="name" enterkeyhint="done" aria-label="Tu nombre">
+    <div class="pmail">${esc(Cloud.sess.email || '')}</div>
+    <div class="pstats"><div><b>${n}</b><span>${n === 1 ? 'sitio' : 'sitios'}</span></div><div><b>${ido}</b><span>he ido</span></div><div><b>${fav}</b><span>${fav === 1 ? 'favorito' : 'favoritos'}</span></div></div>
+    <div class="menu pmenu">
+      <button data-pm="lists">${ico.list}<span>Mis listas</span>${CHEV}</button>
+      <button data-pm="recs">${ico.people}<span>Quién acierta más</span>${CHEV}</button>
+      <button data-pm="google">${ico.key}<span>Google Maps</span>${S.settings.gkey ? '<span class="tag d">activo</span>' : ''}${CHEV}</button>
+    </div>
+    <button class="btn ghost pout" id="aout">Cerrar sesión</button>
+    <button type="button" class="linkdel" id="adel">Borrar cuenta</button>
+    ${LEGAL}
+    <input type="file" id="pfile" accept="image/*" hidden></div>`);
+  const nm = $('#pname');
+  const saveName = () => { const v = nm.value.trim(); if (v !== S.profile.name) { S.profile.name = v; save(); } };
+  nm.onchange = saveName; nm.onblur = saveName; nm.onkeydown = e => { if (e.key === 'Enter') nm.blur(); };
+  $('#pav').onclick = () => $('#pfile').click();
+  $('#pfile').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+    const [id] = await storeFiles([f], 480); if (!id) return;
+    const old = S.profile.avatar; S.profile.avatar = id; save(); if (old) delImg(old);
+    Cloud.paint(); openProfile(); };
+  $('#dlgBody').onclick = e => { const m = e.target.closest('[data-pm]')?.dataset.pm; if (!m) return; $('#dlgBody').onclick = null;
+    ({ lists: openLists, recs: openRanking, google: openGoogle })[m](); };
+  $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
+  $('#adel').onclick = async () => { closeDlg();
+    if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
+    toast('Borrando tu cuenta…');
+    try { await Cloud.deleteAccount(); S.profile = { name: '', avatar: '', mod: 0 }; save(); Cloud.paint(); toast('Cuenta borrada'); } catch (e) { toast('No se pudo borrar: ' + e.message); } };
 }
 const GOOGLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2.1-1.9 3.3-4.8 3.3-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const APPLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5a10 10 0 0 0 1.4-2.8 4.3 4.3 0 0 1-2.3-4.1zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>';
@@ -1129,19 +1168,7 @@ const LEGAL = `<p class="legal"><a href="${LEGAL_URL}privacidad.html" target="_b
 function openAccount() {
   const head = t => `<div class="row" style="justify-content:space-between"><h2>${t}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
   if (!Cloud.ready) return openDlg(`<div class="pad form">${head('Iniciar sesión')}<p class="muted" style="margin:0">Todavía no disponible.</p></div>`);
-  if (Cloud.on) {
-    openDlg(`<div class="pad form">${head('Tu cuenta')}<p style="margin:0">${esc(Cloud.sess.email || '')}</p>
-      <div class="note acct-st" id="acctState">${acctState()}</div>
-      <div class="stack"><button class="btn pri" id="async">Sincronizar ahora</button><button class="btn ghost" id="aout">Cerrar sesión</button></div>
-      <button type="button" class="linkdel" id="adel">Borrar cuenta</button>${LEGAL}</div>`);
-    $('#adel').onclick = async () => { closeDlg();
-      if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
-      toast('Borrando tu cuenta…');
-      try { await Cloud.deleteAccount(); toast('Cuenta borrada'); } catch (e) { toast('No se pudo borrar: ' + e.message); } };
-    $('#async').onclick = () => Cloud.sync();
-    $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
-    return;
-  }
+  if (Cloud.on) return openProfile();
   const email = localStorage.getItem('mapetito.email') || '';
   const prov = (CFG.providers || []).filter(p => p === 'google' || p === 'apple');
   openDlg(`<form class="pad form login" id="af"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
@@ -1221,6 +1248,7 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   else if (Cloud.on) Cloud.sync();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
   addEventListener('online', () => Cloud.queue(300));
+  setInterval(() => { if (document.visibilityState === 'visible') Cloud.queue(0); }, 15000);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 }
