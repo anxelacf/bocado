@@ -338,3 +338,22 @@ body.dragging .bs{transition:none}
 .acct-st{display:flex;align-items:center;gap:8px}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ido)}
 .dot.ok{background:#4f9a5c}.dot.err{background:#d9822b}.dot.sync{background:var(--tom);animation:acctp 1.2s ease-in-out infinite}
+.stack{display:flex;flex-direction:column;gap:10px}
+.stack .btn{width:100%;flex:none}
+.btn.sso{background:var(--card,#fff);color:var(--ink);border:1px solid var(--line);gap:10px}
+.btn.sso.apple{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+/* iniciar sesión */
+.login{position:relative;padding-top:22px}
+.login .lx{position:absolute;top:12px;right:12px;width:34px;height:34px}
+.lhead{display:flex;flex-direction:column;align-items:center;gap:12px;margin:4px 0 6px}
+.lhead img{width:64px;height:64px;border-radius:16px;box-shadow:0 8px 24px rgba(var(--tom-rgb),.25)}
+.lhead h2{font-size:26px;font-weight:800;letter-spacing:-.03em}
+.login .inp{background:var(--bg2);border:1px solid transparent;transition:border-color .15s,background .15s}
+.login .inp:focus{border-color:rgba(var(--tom-rgb),.45);background:transparent}
+.login .btn{min-height:52px;border-radius:16px}
+.login .btn.ghost{background:transparent;color:var(--tom);border:1px solid rgba(var(--tom-rgb),.35)}
+.login .btn.sso{background:transparent;border:1px solid var(--line);color:var(--ink);font-weight:600}
+.login .btn.sso.apple{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.login .or{margin:2px 0}
