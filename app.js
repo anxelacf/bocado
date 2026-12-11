@@ -130,8 +130,9 @@ const Cloud = {
     return r;
   },
   json: b => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
-  sendCode(email) { return this.api('/auth/v1/otp', this.json({ email, create_user: true }), false); },
-  async verify(email, code) { const r = await this.api('/auth/v1/verify', this.json({ type: 'email', email, token: code }), false); this.setSess(await r.json()); },
+  async signIn(email, password) { const r = await this.api('/auth/v1/token?grant_type=password', this.json({ email, password }), false); this.setSess(await r.json()); },
+  async signUp(email, password) { const r = await this.api('/auth/v1/signup', this.json({ email, password }), false); const j = await r.json();
+    if (!j.access_token) throw new Error('Revisa tu correo para confirmar la cuenta y luego entra'); this.setSess(j); },
   logout() { const t = this.sess?.at; if (t) fetch(this.base() + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + t } }).catch(() => {}); this.setSess(null); this.status = 'idle'; this.paint(); },
   /* fotos */
   path(id) { return `fotos/${this.sess.uid}/${id}.jpg`; },
@@ -1080,30 +1081,26 @@ function openAccount() {
     $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada. Tus datos siguen en este dispositivo'); } };
     return;
   }
-  let email = localStorage.getItem('mapetito.email') || '';
-  const step1 = () => {
-    openDlg(`<form class="pad form" id="af">${head}<p class="muted" style="margin:0">Inicia sesión para guardar tus sitios, notas y fotos en la nube y tenerlos en cualquier dispositivo. Lo que ya tienes aquí se sube sin perder nada.</p>
-      <div class="fl"><label for="ae">Tu correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="email" autocapitalize="off" spellcheck="false" required></div>
-      <div class="actions"><button class="btn pri" id="ab">Enviarme un código</button></div></form>`);
-    $('#af').onsubmit = async e => { e.preventDefault(); email = $('#ae').value.trim().toLowerCase(); if (!email) return;
-      const b = $('#ab'); b.disabled = true; b.textContent = 'Enviando…';
-      try { await Cloud.sendCode(email); localStorage.setItem('mapetito.email', email); step2(); }
-      catch (err) { b.disabled = false; b.textContent = 'Enviarme un código'; toast(err.status === 429 ? 'Has pedido muchos códigos seguidos. Espera un poco' : 'No se pudo enviar el código: ' + err.message); } };
-  };
-  const step2 = () => {
-    openDlg(`<form class="pad form" id="af">${head}<p style="margin:0">Te hemos enviado un código a <b>${esc(email)}</b>. Escríbelo aquí.</p>
-      <div class="fl"><label for="ac">Código</label><input class="inp code-inp" id="ac" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456" required></div>
-      <p class="muted" style="margin:0">¿No llega? Mira en la carpeta de spam o <button type="button" class="linkb" id="aback">cambia el correo</button>.</p>
-      <div class="actions"><button class="btn pri" id="ab">Entrar</button></div></form>`);
-    $('#ac').focus();
-    $('#aback').onclick = step1;
-    $('#af').onsubmit = async e => { e.preventDefault(); const code = $('#ac').value.replace(/\D/g, ''); if (code.length < 6) return toast('El código tiene al menos 6 números');
-      const b = $('#ab'); b.disabled = true; b.textContent = 'Entrando…';
-      try { await Cloud.verify(email, code); closeDlg(); toast('¡Dentro! Subiendo tus datos a la nube…'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
-        toast(Cloud.status === 'ok' ? 'Tus datos ya están en la nube' : 'Has entrado, pero no se pudo sincronizar todavía'); }
-      catch (err) { b.disabled = false; b.textContent = 'Entrar'; toast(/expired|invalid/i.test(err.message) ? 'Código incorrecto o caducado' : 'No se pudo entrar: ' + err.message); } };
-  };
-  step1();
+  const email = localStorage.getItem('mapetito.email') || '';
+  openDlg(`<form class="pad form" id="af">${head}<p class="muted" style="margin:0">Entra para guardar tus sitios, notas y fotos en la nube y tenerlos en cualquier dispositivo. Lo que ya tienes aquí se sube sin perder nada.</p>
+    <div class="fl"><label for="ae">Correo</label><input class="inp" id="ae" type="email" value="${esc(email)}" placeholder="tu@correo.com" autocomplete="username" autocapitalize="off" spellcheck="false" required></div>
+    <div class="fl"><label for="ap">Contraseña</label><input class="inp" id="ap" type="password" autocomplete="current-password" minlength="6" required></div>
+    <div class="actions"><button type="button" class="btn ghost" id="anew">Crear cuenta</button><button class="btn pri" id="ab">Entrar</button></div></form>`);
+  const go = async isNew => {
+    const em = $('#ae').value.trim().toLowerCase(), pw = $('#ap').value;
+    if (!em || !em.includes('@')) return toast('Escribe tu correo');
+    if (pw.length < 6) return toast('La contraseña necesita al menos 6 caracteres');
+    const b = isNew ? $('#anew') : $('#ab'), lbl = b.textContent; b.disabled = true; b.textContent = isNew ? 'Creando…' : 'Entrando…';
+    try { await (isNew ? Cloud.signUp(em, pw) : Cloud.signIn(em, pw)); localStorage.setItem('mapetito.email', em); closeDlg();
+      toast('¡Dentro! Subiendo tus datos a la nube…'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
+      toast(Cloud.status === 'ok' ? 'Tus datos ya están en la nube' : 'Has entrado, pero no se pudo sincronizar todavía'); }
+    catch (err) { b.disabled = false; b.textContent = lbl; const m = err.message || '';
+      toast(/invalid login|invalid_credentials/i.test(m) ? 'Correo o contraseña incorrectos. Si es la primera vez, pulsa «Crear cuenta»'
+        : /already registered|already exists/i.test(m) ? 'Ese correo ya tiene cuenta: pulsa «Entrar»'
+        : /weak|password should/i.test(m) ? 'Elige una contraseña más larga o más difícil'
+        : 'No se pudo entrar: ' + m); } };
+  $('#af').onsubmit = e => { e.preventDefault(); go(false); };
+  $('#anew').onclick = () => go(true);
 }
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 function openInstall() {

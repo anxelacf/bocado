@@ -338,5 +338,3 @@ body.dragging .bs{transition:none}
 .acct-st{display:flex;align-items:center;gap:8px}
 .dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--ido)}
 .dot.ok{background:#4f9a5c}.dot.err{background:#d9822b}.dot.sync{background:var(--tom);animation:acctp 1.2s ease-in-out infinite}
-.linkb{border:0;background:none;padding:0;color:var(--tom);font:inherit;text-decoration:underline}
-.code-inp{font-size:26px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
