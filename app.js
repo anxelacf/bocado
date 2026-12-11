@@ -35,8 +35,10 @@ const COL = { quiero: '#7a2f3d', ido: '#b89b62' };
 
 /* ============ datos ============ */
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
-const MOMENTOS = ['Desayuno', 'Brunch', 'Comida', 'Merienda', 'Cena', 'Copas'];
-const EXTRAS = ['Terraza', 'Opciones veganas', 'Sin gluten', 'Hay que reservar', 'Para grupos', 'Pet friendly', 'Vistas', 'Menú del día'];
+const MOMENTOS = ['Desayuno', 'Brunch', 'Comer / cenar', 'Merienda'];
+const PLANES = ['Amigos', 'Pareja', 'Ocasión especial', 'Con padres', 'Con niños', 'Trabajo'];
+const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día'];
+const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas']];
 const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los datos guardados
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
@@ -67,8 +69,11 @@ function compress(file, max = 1600, q = .82) {
 async function storeFiles(files, max) { const ids = []; for (const f of files) { try { const b = await compress(f, max); const id = 'i' + uid(); await putImg(id, b); ids.push(id); } catch (e) { toast('No se pudo leer una imagen'); } } return ids; }
 const allImgs = p => [...p.photos, ...p.recs.flatMap(r => r.shots), ...p.visits.flatMap(v => v.tickets)];
 
+const MOM_OLD = { Comida: 'Comer / cenar', Cena: 'Comer / cenar' }, EXT_OLD = { 'Hay que reservar': 'Admite reservas' };
 function fixPlace(p) {
-  return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', tipos: [], momentos: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
+  if (p.momentos?.some(m => MOM_OLD[m])) p.momentos = [...new Set(p.momentos.map(m => MOM_OLD[m] || m))];
+  if (p.extras?.some(m => EXT_OLD[m])) p.extras = [...new Set(p.extras.map(m => EXT_OLD[m] || m))];
+  return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
 
@@ -239,8 +244,74 @@ const byId = id => S.places.find(p => p.id === id);
 const gmapsLink = p => p.g?.uri || p.gmaps || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([p.name, p.address].filter(Boolean).join(', ')) + (p.g?.placeId ? '&query_place_id=' + p.g.placeId : ''));
 const igSearch = p => 'https://www.google.com/search?q=' + encodeURIComponent(`${p.name} ${p.city || p.barrio || ''} instagram`);
 
+/* ============ sol en la terraza ============ */
+/* Posición del sol (fórmulas astronómicas estándar) + sombras de los edificios de alrededor
+   sacados de OpenStreetMap con su altura. Es una estimación: no cuenta nubes, toldos ni árboles. */
+const RAD = Math.PI / 180;
+function sunPos(t, lat, lng) {
+  const d = t / 864e5 - 10957.5, e = RAD * 23.4397;
+  const M = RAD * (357.5291 + 0.98560028 * d);
+  const L = M + RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + RAD * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L)), ra = Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
+  const H = RAD * (280.16 + 360.9856235 * d) + RAD * lng - ra, phi = RAD * lat;
+  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi));
+  return { alt: alt / RAD, az: ((az / RAD) + 540) % 360 }; // az: desde el norte, en sentido horario
+}
+const bHeight = t => { const h = parseFloat(t.height); if (h > 0) return h; const l = parseFloat(t['building:levels']); return (l > 0 ? l : 4) * 3.2 + (parseFloat(t['roof:levels']) > 0 ? 2 : 0); };
+function inPoly([x, y], pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+/* ¿le da el sol a la terraza? blds = [{h, g:[[lat,lng],…]}] */
+function sunAt(lat, lng, t, blds) {
+  const s = sunPos(t, lat, lng); if (s.alt < 2) return { sun: false, night: true, alt: s.alt };
+  const kx = 111320 * Math.cos(lat * RAD), ky = 110540;
+  const polys = blds.map(b => ({ h: b.h, pts: b.g.map(([la, lo]) => [(lo - lng) * kx, (la - lat) * ky]) }));
+  let P = [0, 0];
+  /* si el pin cae dentro del edificio del local, la terraza está en la fachada más cercana, un poco fuera */
+  const own = polys.find(b => inPoly(P, b.pts));
+  if (own) { let best = null; for (let i = 0; i < own.pts.length; i++) { const A = own.pts[i], B = own.pts[(i + 1) % own.pts.length]; const vx = B[0] - A[0], vy = B[1] - A[1], L2 = vx * vx + vy * vy || 1; const u = Math.max(0, Math.min(1, -(A[0] * vx + A[1] * vy) / L2)); const q = [A[0] + u * vx, A[1] + u * vy], dd = Math.hypot(...q); if (!best || dd < best.d) best = { q, d: dd }; }
+    const n = best.d || 1; P = [best.q[0] * (1 + 2.5 / n), best.q[1] * (1 + 2.5 / n)]; }
+  const dx = Math.sin(s.az * RAD), dy = Math.cos(s.az * RAD), tan = Math.tan(s.alt * RAD), eye = 1.2;
+  for (const b of polys) for (let i = 0; i < b.pts.length; i++) {
+    const A = b.pts[i], B = b.pts[(i + 1) % b.pts.length]; const ex = B[0] - A[0], ey = B[1] - A[1];
+    const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+    const wx = A[0] - P[0], wy = A[1] - P[1];
+    const d = (wx * ey - wy * ex) / den, u = (wx * dy - wy * dx) / den;
+    if (d > 0.3 && u >= 0 && u <= 1 && b.h - eye > d * tan) return { sun: false, alt: s.alt };
+  }
+  return { sun: true, alt: s.alt };
+}
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const bldMem = new Map();
+async function buildingsNear(lat, lng) {
+  const k = 'bld:' + lat.toFixed(5) + ',' + lng.toFixed(5);
+  if (bldMem.has(k)) return bldMem.get(k);
+  const c = await tx('readonly', st => st.get(k)).catch(() => null);
+  if (c && Date.now() - c.t < 90 * 864e5) { bldMem.set(k, c.b); return c.b; }
+  const q = `[out:json][timeout:25];way[building](around:130,${lat},${lng});out tags geom;`;
+  const r = await fetch(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: q }) });
+  if (!r.ok) throw new Error('overpass ' + r.status);
+  const b = (await r.json()).elements.filter(x => x.geometry?.length > 2).map(x => ({ h: bHeight(x.tags || {}), g: x.geometry.map(n => [+n.lat.toFixed(6), +n.lon.toFixed(6)]) }));
+  bldMem.set(k, b); tx('readwrite', st => st.put({ t: Date.now(), b }, k)).catch(() => {});
+  return b;
+}
+const SUN = new Map(), sunBusy = new Set();
+const sunTime = () => { const t = F.when || Date.now(); return Math.round(t / 9e5) * 9e5; }; // redondeado a 15 min
+const sunKey = p => p.id + '|' + p.lat + ',' + p.lng + '|' + sunTime();
+let sunJob = null;
+function sunQueue() {
+  if (sunJob) return;
+  const todo = S.places.filter(p => p.lat != null && p.extras.includes('Terraza') && !SUN.has(sunKey(p)));
+  if (!todo.length) return;
+  sunJob = (async () => {
+    for (const p of todo) { const k = sunKey(p); sunBusy.add(k);
+      try { const s = sunPos(sunTime(), p.lat, p.lng); SUN.set(k, s.alt < 2 ? { sun: false, night: true } : sunAt(p.lat, p.lng, sunTime(), await buildingsNear(p.lat, p.lng))); }
+      catch (e) { SUN.set(k, { err: true }); setTimeout(() => SUN.delete(k), 60000); }
+      sunBusy.delete(k); }
+  })().finally(() => { sunJob = null; renderAll(); sunQueue(); });
+}
+
 /* ============ filtros ============ */
-const F = { q: '', estado: '', fav: false, barrio: new Set(), tipo: new Set(), momento: new Set(), precio: new Set(), extras: new Set(), lista: new Set(), rec: new Set(), open: false };
+const F = { q: '', estado: '', fav: false, barrio: new Set(), tipo: new Set(), momento: new Set(), plan: new Set(), precio: new Set(), rate: new Set(), extras: new Set(), lista: new Set(), terr: '', sol: '', when: null, open: false };
 const any = (set, arr) => !set.size || arr.some(x => set.has(x));
 function isOpenNow(periods) {
   if (!periods?.length) return null;
@@ -250,20 +321,26 @@ function isOpenNow(periods) {
   return false;
 }
 function filtered() {
-  const q = norm(F.q);
+  const q = norm(F.q), wantSun = F.terr === 'si' && F.sol;
+  if (wantSun) sunQueue();
   return S.places.filter(p => {
     if (F.estado && p.estado !== F.estado) return false;
     if (F.fav && !p.fav) return false;
     if (F.barrio.size && !F.barrio.has(p.barrio)) return false;
-    if (!any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.lista, p.listas) || !any(F.rec, p.recs.map(r => r.name))) return false;
+    if (!any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.plan, p.planes) || !any(F.lista, p.listas)) return false;
     if (F.precio.size && !F.precio.has(p.precio)) return false;
+    if (F.rate.size && !F.rate.has(p.estado === 'ido' ? p.rating : 0)) return false;
     if (F.extras.size && ![...F.extras].every(x => p.extras.includes(x))) return false;
+    const terr = p.extras.includes('Terraza');
+    if (F.terr === 'si' && !terr) return false;
+    if (F.terr === 'no' && terr) return false;
+    if (wantSun) { const r = SUN.get(sunKey(p)); if (!r || r.err || r.sun !== (F.sol === 'sol')) return false; }
     if (F.open && isOpenNow(p.g?.periods) !== true) return false;
     if (q && !norm([p.name, p.address, p.barrio, p.tipos.join(' '), p.recs.map(r => r.name + ' ' + r.ig).join(' '), p.comments.map(c => c.text).join(' '), p.visits.map(v => v.items).join(' ')].join(' ')).includes(q)) return false;
     return true;
   }).sort((a, b) => (b.fav - a.fav) || (b.created - a.created));
 }
-const nFilters = () => F.barrio.size + F.tipo.size + F.momento.size + F.precio.size + F.extras.size + F.lista.size + F.rec.size + (F.open ? 1 : 0);
+const nFilters = () => F.barrio.size + F.tipo.size + F.momento.size + F.plan.size + F.precio.size + F.rate.size + F.extras.size + (F.terr ? 1 : 0) + (F.terr === 'si' && F.sol ? 1 : 0);
 const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 const allTipos = () => uniq([...TIPOS, ...S.places.flatMap(p => p.tipos)]);
 
@@ -276,31 +353,49 @@ function renderQuick() {
     `<button class="chip q${F.estado === 'quiero' ? ' on' : ''}" data-q="quiero"><span class="dot" style="background:${COL.quiero}"></span>Quiero ir · ${c(p => p.estado === 'quiero')}</button>`,
     `<button class="chip d${F.estado === 'ido' ? ' on' : ''}" data-q="ido"><span class="dot" style="background:${COL.ido}"></span>He ido · ${c(p => p.estado === 'ido')}</button>`,
     `<button class="chip${F.fav ? ' on' : ''}" data-q="fav">${ico.heart.replace('<svg', '<svg class="heart"')}Favoritos · ${c(p => p.fav)}</button>`,
-    ...S.lists.map(l => `<button class="chip${F.lista.has(l) && F.lista.size === 1 ? ' on' : ''}" data-ql="${esc(l)}">${esc(l)}</button>`)
+    ...[...F.lista].map(l => `<button class="chip on" data-ql="${esc(l)}">${esc(l)} ✕</button>`)
   ].join('');
 }
 function chipGroup(title, key, values, label = v => v) {
   if (!values.length) return '';
   return `<div class="fgroup"><h4>${title}</h4><div class="chips">${values.map(v => `<button class="chip${F[key].has(v) ? ' on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc(label(v))}</button>`).join('')}</div></div>`;
 }
+const localDT = t => { const d = new Date(t - new Date(t).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };
+function sunNote() {
+  const ps = S.places.filter(p => p.extras.includes('Terraza'));
+  if (!ps.length) return 'Aún no tienes sitios marcados con terraza.';
+  const s = sunPos(sunTime(), ps.find(p => p.lat != null)?.lat ?? 40.4, ps.find(p => p.lat != null)?.lng ?? -3.7);
+  if (s.alt < 2) return 'A esa hora el sol ya no está: todas las terrazas estarán a la sombra.';
+  const busy = ps.filter(p => p.lat != null && !SUN.has(sunKey(p))).length, err = ps.filter(p => SUN.get(sunKey(p))?.err).length, noLoc = ps.filter(p => p.lat == null).length;
+  return busy ? `Calculando el sol en ${busy} ${busy === 1 ? 'terraza' : 'terrazas'}…`
+    : [err ? `No pude calcular ${err} (¿hay conexión?).` : '', noLoc ? `${noLoc} sin ubicación en el mapa.` : '', 'Es una estimación con la posición del sol y la altura de los edificios de alrededor; no cuenta nubes ni toldos.'].filter(Boolean).join(' ');
+}
 function renderFilters() {
+  const n = nFilters(); if ($('#fcount')) { $('#fcount').hidden = !n; $('#fcount').textContent = n; }
+  $('#openBtn')?.classList.toggle('on', F.open);
   const el = $('#filters'); if (!el) return;
-  el.hidden = !UI.filtersOpen; $('#filterBtn')?.setAttribute('aria-expanded', UI.filtersOpen);
-  const n = nFilters(); $('#fcount').hidden = !n; $('#fcount').textContent = n;
-  if (!UI.filtersOpen) return;
   const used = k => uniq(S.places.flatMap(p => [].concat(p[k])));
+  const seg = (k, opts) => opts.map(([v, l]) => `<button class="chip${F[k] === v ? ' on' : ''}" data-set="${k}" data-v="${v}">${l}</button>`).join('');
   el.innerHTML = [
-    `<div class="fgroup"><div class="chips"><button class="chip${F.open ? ' on' : ''}" data-open>Abierto ahora</button></div></div>`,
     chipGroup('Barrio', 'barrio', used('barrio')),
+    `<div class="fgroup"><h4>Terraza</h4><div class="chips">${seg('terr', [['si', 'Con terraza'], ['no', 'Sin terraza']])}</div>
+      ${F.terr === 'si' ? `<div class="sunbox"><h4>¿Al sol?</h4><div class="chips">${seg('sol', [['sol', '☀︎ Al sol'], ['sombra', 'A la sombra']])}</div>
+      ${F.sol ? `<label class="when"><span>A esta hora</span><input type="datetime-local" id="fwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button class="mini" data-now>Ahora</button>' : ''}</label><p class="sunnote">${sunNote()}</p>` : ''}</div>` : ''}</div>`,
+    chipGroup('Tipo de plan', 'plan', uniq([...PLANES, ...used('planes')]).sort((a, b) => (PLANES.indexOf(a) + 1 || 99) - (PLANES.indexOf(b) + 1 || 99))),
+    chipGroup('Momento', 'momento', MOMENTOS),
+    `<div class="fgroup"><h4>Estado</h4><div class="chips"><button class="chip q${F.estado === 'quiero' ? ' on' : ''}" data-q="quiero">Quiero ir</button><button class="chip d${F.estado === 'ido' ? ' on' : ''}" data-q="ido">He ido</button><button class="chip${F.fav ? ' on' : ''}" data-q="fav">Favoritos</button></div></div>`,
+    chipGroup('Mi valoración', 'rate', [5, 4, 3, 2, 1], n => '★'.repeat(n)),
+    chipGroup('Precio', 'precio', [1, 2, 3, 4], n => '€'.repeat(n)),
     chipGroup('Tipo de comida', 'tipo', used('tipos')),
-    chipGroup('Momento', 'momento', MOMENTOS.filter(m => S.places.some(p => p.momentos.includes(m)))),
-    chipGroup('Precio', 'precio', [1, 2, 3, 4].filter(n => S.places.some(p => p.precio === n)), n => '€'.repeat(n)),
-    chipGroup('Extras', 'extras', used('extras')),
-    chipGroup('Listas', 'lista', S.lists),
-    chipGroup('Recomendado por', 'rec', uniq(S.places.flatMap(p => p.recs.map(r => r.name)))),
-    nFilters() ? '<button class="fclear" data-clear>Quitar filtros</button>' : '',
-    S.places.length ? '' : '<p class="muted">Los filtros aparecerán cuando añadas sitios con etiquetas.</p>'
+    `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`
   ].join('');
+  const k = filtered().length; $('#fapply').textContent = k ? `Ver ${k} ${k === 1 ? 'sitio' : 'sitios'}` : 'Ningún sitio';
+  $('#fclear').disabled = !n && !F.estado && !F.fav;
+}
+function openFilters() {
+  openSheet(`<div class="fsheet"><div class="fs-head"><h2>Filtros</h2><button class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div><div id="filters" class="filters"></div>
+    <div class="fs-foot"><button class="btn ghost" id="fclear">Quitar todo</button><button class="btn pri" id="fapply"></button></div></div>`);
+  $('.sheet-card', sheet).classList.add('tall'); renderFilters();
 }
 let selId = null;
 const savedSub = () => S.places.length ? `${filtered().length} de ${S.places.length} sitios` : 'Aún no has guardado ningún sitio';
@@ -320,7 +415,7 @@ function renderList() {
     <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
   hydrate($('#list'));
 }
-function renderAll() { if (UI.view === 'saved') { renderQuick(); renderFilters(); renderList(); } M.setMarkers(filtered()); }
+function renderAll() { if (UI.view === 'saved') { renderQuick(); renderList(); } renderFilters(); M.setMarkers(filtered()); }
 
 /* ============ mapa: Leaflet (OpenStreetMap) o Google Maps ============ */
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -656,26 +751,20 @@ $('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-
 /* --- vista: Guardados --- */
 function showSaved(state) {
   UI.view = 'saved'; UI.back = null; UI.pid = null; M.clearTemp(); if (selId) { selId = null; M.setMarkers(M.last); }
-  bsShow(headRow('Guardados', savedSub(), `<button class="add-s" data-bs="add">+ Añadir</button>`),
-    `<div class="quick" id="quick"></div><div class="tools"><button class="filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button><button class="mini" data-fit>Ver todos en el mapa</button></div><div id="filters" class="filters" hidden></div><div id="list" class="list"></div>`, state);
+  bsShow(headRow('Guardados', savedSub()),
+    `<div class="quick" id="quick"></div><div class="tools"><button class="filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button><button class="chip open-now${F.open ? ' on' : ''}" id="openBtn"><span class="dot"></span>Abierto ahora</button></div><div id="list" class="list"></div>`, state);
   renderQuick(); renderFilters(); renderList();
 }
 bsBody.addEventListener('click', e => {
   if (UI.view === 'saved') {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.closest('#quick')) {
-      if (b.dataset.ql) { const l = b.dataset.ql; F.lista = F.lista.has(l) && F.lista.size === 1 ? new Set() : new Set([l]); }
+    if (b.dataset.q !== undefined || b.dataset.ql) {
+      if (b.dataset.ql) F.lista.delete(b.dataset.ql);
       else if (b.dataset.q === 'fav') F.fav = !F.fav; else if (b.dataset.q) F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; else { F.estado = ''; F.fav = false; F.lista.clear(); }
       return renderAll();
     }
-    if (b.id === 'filterBtn') { UI.filtersOpen = !UI.filtersOpen; renderFilters(); if (UI.filtersOpen) bsSet('full'); return; }
-    if (b.dataset.fit !== undefined) { bsSet('peek'); return setTimeout(() => M.fit(filtered()), 320); }
-    if (b.closest('#filters')) {
-      if (b.dataset.clear !== undefined) { for (const k of ['barrio', 'tipo', 'momento', 'precio', 'extras', 'lista', 'rec']) F[k].clear(); F.open = false; }
-      else if (b.dataset.open !== undefined) { F.open = !F.open; if (F.open && !S.places.some(p => p.g?.periods?.length)) toast('Solo funciona con sitios vinculados a Google Maps'); }
-      else if (b.dataset.f) { const k = b.dataset.f; let v = b.dataset.v; if (k === 'precio') v = +v; F[k].has(v) ? F[k].delete(v) : F[k].add(v); }
-      return renderAll();
-    }
+    if (b.id === 'openBtn') { F.open = !F.open; if (F.open && !S.places.some(p => p.g?.periods?.length)) toast('Solo funciona con sitios que tienen horario de Google'); return renderAll(); }
+    if (b.id === 'filterBtn') return openFilters();
     if (b.classList.contains('card')) openDetail(b.dataset.id, () => showSaved(UI.state));
   } else if (UI.view === 'results') { const c = e.target.closest('[data-ri]'); if (c) openResult(+c.dataset.ri); }
 });
@@ -745,7 +834,7 @@ async function mapHold(lat, lng) {
 function todayPool() { return filtered().filter(p => p.lat != null && (UI.today !== 'area' || M.inView(p))); }
 function showToday(keep) {
   UI.view = 'today'; UI.back = null; UI.pid = null; M.clearTemp();
-  const hint = nFilters() || F.estado || F.fav ? 'Entre los sitios que cumplen tus filtros de Guardados' : 'Usa los filtros de Guardados para afinar (p. ej. Cena + Quiero ir)';
+  const hint = nFilters() || F.estado || F.fav ? 'Entre los sitios que cumplen tus filtros de Guardados' : 'Usa los filtros de Guardados para afinar (p. ej. Comer / cenar + Quiero ir)';
   bsShow(headRow('¿Dónde como hoy?', esc(hint)), `<div class="roulette">
     <div class="seg" style="max-width:360px;margin:0 auto"><button class="${UI.today !== 'area' ? 'on' : ''}" data-scope="all">Todos mis sitios</button><button class="${UI.today === 'area' ? 'on' : ''}" data-scope="area">En esta zona</button></div>
     <div class="big" id="rbig"></div><p class="muted" id="rmeta"></p>
@@ -845,8 +934,20 @@ $('#layers').addEventListener('click', e => { const b = e.target.closest('[data-
 
 /* ============ hojas y diálogos ============ */
 const sheet = $('#sheet'), dlg = $('#dlg');
+$('#sheetBody').addEventListener('click', e => {
+  if (!$('#filters')) return; const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'fapply') return closeSheet();
+  if (b.id === 'fclear') { for (const k of ['barrio', 'tipo', 'momento', 'plan', 'precio', 'rate', 'extras']) F[k].clear(); F.terr = F.sol = ''; F.when = null; F.estado = ''; F.fav = false; }
+  else if (b.dataset.q) { if (b.dataset.q === 'fav') F.fav = !F.fav; else F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; }
+  else if (b.dataset.set) { const k = b.dataset.set; F[k] = F[k] === b.dataset.v ? '' : b.dataset.v; if (k === 'terr' && F.terr !== 'si') F.sol = ''; }
+  else if (b.dataset.now !== undefined) F.when = null;
+  else if (b.dataset.f) { const k = b.dataset.f; let v = b.dataset.v; if (k === 'precio' || k === 'rate') v = +v; F[k].has(v) ? F[k].delete(v) : F[k].add(v); }
+  else return;
+  renderAll();
+});
+$('#sheetBody').addEventListener('change', e => { if (e.target.id === 'fwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); renderAll(); } });
 function openSheet(html) { $('#sheetBody').innerHTML = html; sheet.hidden = false; $('.sheet-card', sheet).scrollTop = 0; hydrate(sheet); }
-function closeSheet() { sheet.hidden = true; $('#sheetBody').innerHTML = ''; }
+function closeSheet() { sheet.hidden = true; $('.sheet-card', sheet).classList.remove('tall'); $('#sheetBody').innerHTML = ''; }
 function openDlg(html) { $('#dlgBody').innerHTML = html; dlg.hidden = false; hydrate(dlg); }
 function closeDlg() { dlg.hidden = true; $('#dlgBody').innerHTML = ''; }
 function ask(text, okLabel = 'Borrar') { return new Promise(res => { openDlg(`<div class="pad"><h3 style="font-size:20px;margin-bottom:8px">${esc(text)}</h3><p class="muted">No se puede deshacer.</p><div class="actions"><button class="btn ghost" data-a="no">Cancelar</button><button class="btn pri" data-a="yes">${esc(okLabel)}</button></div></div>`);
@@ -874,7 +975,7 @@ function openDetail(id, back) {
   const heroImg = p.photos[0] ? `data-img="${p.photos[0]}"` : gPhotoCache.get(id) ? `style="background-image:url('${esc(gPhotoCache.get(id))}')"` : '';
   bsShow(headRow(esc(p.name), `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button>`), `<div data-pid="${p.id}">
   <div class="pad dh" style="padding-top:2px;padding-bottom:12px">
-    <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${[...p.tipos, ...p.momentos].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
+    <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${[...p.tipos, ...p.momentos, ...p.planes].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
   </div>
   ${heroImg ? `<div class="hero bs-hero" ${heroImg}></div>` : ''}
   <div class="pad" style="display:grid;gap:14px">
@@ -1017,6 +1118,7 @@ function drawForm() {
     <div class="fl"><span class="lbl">Estado</span><div class="row"><div class="seg" style="flex:1"><button type="button" class="${D.estado === 'quiero' ? 'on q' : ''}" data-st="quiero">Quiero ir</button><button type="button" class="${D.estado === 'ido' ? 'on d' : ''}" data-st="ido">He ido</button></div><button type="button" class="favbtn${D.fav ? ' on' : ''}" data-act="fav" aria-label="Favorito">${ico.heart}</button></div></div>
     <div class="two"><div class="fl"><span class="lbl">Mi valoración</span>${starsHtml(D.rating, 'data-frate')}</div>
     <div class="fl"><span class="lbl">Precio</span><div class="seg">${[1, 2, 3, 4].map(n => `<button type="button" class="${D.precio === n ? 'on' : ''}" data-pr="${n}">${'€'.repeat(n)}</button>`).join('')}</div></div></div>
+    <div class="fl"><span class="lbl">Tipo de plan</span>${tagPick('planes', uniq([...PLANES, ...D.planes]), 'Otro plan…')}</div>
     <div class="fl"><span class="lbl">Momento</span>${tagPick('momentos', MOMENTOS)}</div>
     <div class="fl"><span class="lbl">Tipo de comida</span>${tagPick('tipos', uniq([...allTipos(), ...D.tipos]), 'Otro tipo…')}</div>
     <div class="fl"><span class="lbl">Extras</span>${tagPick('extras', uniq([...EXTRAS, ...S.places.flatMap(p => p.extras), ...D.extras]), 'Otro extra…')}</div>
