@@ -169,6 +169,19 @@ const Cloud = {
     catch (e) { toast('No se pudo entrar: ' + e.message); }
     return true;
   },
+  /* borrar la cuenta: fotos, datos y usuario (lo exigen Apple y Google) */
+  async deleteAccount() {
+    const uid = this.sess.uid;
+    for (let i = 0; i < 50; i++) {
+      const r = await this.api('/storage/v1/object/list/fotos', this.json({ prefix: uid, limit: 1000, offset: 0 }));
+      const items = (await r.json()).filter(o => o.name && o.id !== null);
+      if (!items.length) break;
+      await this.api('/storage/v1/object/fotos', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: items.map(o => `${uid}/${o.name}`) }) });
+    }
+    await this.api('/rest/v1/rpc/borrar_mi_cuenta', this.json({}));
+    localStorage.removeItem(this.upKey()); localStorage.removeItem('mapetito.last');
+    this.setSess(null); this.status = 'idle'; this.paint();
+  },
   logout() { const t = this.sess?.at; if (t) fetch(this.base() + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + t } }).catch(() => {}); this.setSess(null); this.status = 'idle'; this.paint(); },
   /* fotos */
   path(id) { return `fotos/${this.sess.uid}/${id}.jpg`; },
@@ -769,6 +782,9 @@ qEl.addEventListener('focus', () => { closeLayers(); if (UI.view && UI.state !==
 qEl.addEventListener('blur', () => setTimeout(renderSugg, 150));
 $('#qClear').addEventListener('mousedown', e => e.preventDefault());
 $('#acctBtn').addEventListener('mousedown', e => e.preventDefault());
+/* en la app del iPhone, los enlaces externos se abren en una hoja de Safari */
+document.addEventListener('click', e => { const a = e.target.closest('a[target="_blank"]'); const B = window.Capacitor?.Plugins?.Browser;
+  if (a && B && window.Capacitor?.isNativePlatform?.()) { e.preventDefault(); B.open({ url: a.href, presentationStyle: 'popover' }); } });
 $('#acctBtn').onclick = () => { qEl.blur(); openAccount(); };
 $('#qClear').onclick = () => { qEl.value = ''; UI.sres = null; renderSugg(); qEl.focus(); };
 $('#sugg').addEventListener('mousedown', e => e.preventDefault());
@@ -1108,13 +1124,20 @@ function acctState() {
 }
 const GOOGLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9a5 5 0 0 1-2.2 3.3v2.8h3.6c2.1-1.9 3.3-4.8 3.3-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.9A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7H2.1a11 11 0 0 0 0 10z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.6l3.2-3.2A11 11 0 0 0 2.1 7l3.7 2.9C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
 const APPLE_ICO = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5a10 10 0 0 0 1.4-2.8 4.3 4.3 0 0 1-2.3-4.1zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>';
+const LEGAL_URL = CFG.legalUrl || 'https://anxelacf.github.io/bocado/legal/';
+const LEGAL = `<p class="legal"><a href="${LEGAL_URL}privacidad.html" target="_blank" rel="noopener">Privacidad</a> · <a href="${LEGAL_URL}terminos.html" target="_blank" rel="noopener">Condiciones de uso</a></p>`;
 function openAccount() {
   const head = t => `<div class="row" style="justify-content:space-between"><h2>${t}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>`;
   if (!Cloud.ready) return openDlg(`<div class="pad form">${head('Iniciar sesión')}<p class="muted" style="margin:0">Todavía no disponible.</p></div>`);
   if (Cloud.on) {
     openDlg(`<div class="pad form">${head('Tu cuenta')}<p style="margin:0">${esc(Cloud.sess.email || '')}</p>
       <div class="note acct-st" id="acctState">${acctState()}</div>
-      <div class="stack"><button class="btn pri" id="async">Sincronizar ahora</button><button class="btn ghost" id="aout">Cerrar sesión</button></div></div>`);
+      <div class="stack"><button class="btn pri" id="async">Sincronizar ahora</button><button class="btn ghost" id="aout">Cerrar sesión</button></div>
+      <button type="button" class="linkdel" id="adel">Borrar cuenta</button>${LEGAL}</div>`);
+    $('#adel').onclick = async () => { closeDlg();
+      if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
+      toast('Borrando tu cuenta…');
+      try { await Cloud.deleteAccount(); toast('Cuenta borrada'); } catch (e) { toast('No se pudo borrar: ' + e.message); } };
     $('#async').onclick = () => Cloud.sync();
     $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
     return;
@@ -1129,6 +1152,7 @@ function openAccount() {
     ${prov.length ? `<div class="or"><span>o</span></div><div class="stack">
       ${prov.includes('apple') ? `<button type="button" class="btn sso apple" data-sso="apple">${APPLE_ICO} Continuar con Apple</button>` : ''}
       ${prov.includes('google') ? `<button type="button" class="btn sso" data-sso="google">${GOOGLE_ICO} Continuar con Google</button>` : ''}</div>` : ''}
+    <p class="legal">Al continuar aceptas las <a href="${LEGAL_URL}terminos.html" target="_blank" rel="noopener">Condiciones de uso</a> y la <a href="${LEGAL_URL}privacidad.html" target="_blank" rel="noopener">Política de privacidad</a>.</p>
   </form>`);
   const done = async () => { closeDlg(); toast('Sesión iniciada'); await Cloud.sync(); renderAll(); if (UI.view === 'saved') showSaved(UI.state);
     if (Cloud.status !== 'ok') toast('Has entrado, pero no se pudo sincronizar todavía'); };

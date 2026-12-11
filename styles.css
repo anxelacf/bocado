@@ -357,3 +357,6 @@ body.dragging .bs{transition:none}
 .login .btn.sso{background:transparent;border:1px solid var(--line);color:var(--ink);font-weight:600}
 .login .btn.sso.apple{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .login .or{margin:2px 0}
+.legal{font-size:13px;color:var(--mute);text-align:center;margin:2px 0 0;line-height:1.45}
+.legal a{color:var(--mute);text-decoration:underline}
+.linkdel{border:0;background:none;color:#c0392b;font-weight:600;font-size:15px;padding:6px;align-self:center;justify-self:center}
