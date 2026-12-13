@@ -38,7 +38,12 @@ const ico = {
 };
 const FORK = '<svg viewBox="0 0 24 24"><path d="M7 2v7.2A2.8 2.8 0 0 0 9 12v10h2V12a2.8 2.8 0 0 0 2-2.8V2h-1.6v7h-1.1V2H8.7v7H7.6V2zm11 0c-1.9 0-3.4 2.5-3.4 6.2v5H17V22h2V2z"/></svg>';
 const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}" style="--c:${c}"><span class="pb">${FORK}</span>${fav ? '<i>' + ico.heart + '</i>' : ''}</div>`;
-const COL = { quiero: '#7a2f3d', ido: '#b89b62' };
+const COL = { quiero: '#7a2f3d', ido: '#b89b62', fav: '#c2415d' };
+/* Favorito, Quiero ir y He ido son tres categorías separadas */
+const estOf = p => p.fav ? 'fav' : p.estado === 'ido' ? 'ido' : 'quiero';
+const colOf = p => COL[estOf(p)];
+const estLabel = p => ({ fav: 'Favorito', ido: 'He ido', quiero: 'Quiero ir' })[estOf(p)];
+const triedP = p => p.fav || p.estado === 'ido';
 
 /* ============ datos ============ */
 const TIPOS = ['Española', 'Gallega', 'Marisco', 'Carne', 'Brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India'];
@@ -89,6 +94,7 @@ const MOM_OLD = { Comida: 'Comer / cenar', Cena: 'Comer / cenar' }, EXT_OLD = { 
 function fixPlace(p) {
   if (p.momentos?.some(m => MOM_OLD[m])) p.momentos = [...new Set(p.momentos.map(m => MOM_OLD[m] || m))];
   if (p.extras?.some(m => EXT_OLD[m])) p.extras = [...new Set(p.extras.map(m => EXT_OLD[m] || m))];
+  if (p.fav && p.estado) p.estado = '';
   return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', locales: [], tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
@@ -388,7 +394,7 @@ function filtered() {
     if (F.fav && !p.fav) return false;
     if (!any(F.local, p.locales || []) || !any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.plan, p.planes) || !any(F.lista, p.listas)) return false;
     if (F.precio.size && !F.precio.has(p.precio)) return false;
-    if (F.rate.size && !F.rate.has(p.estado === 'ido' ? p.rating : 0)) return false;
+    if (F.rate.size && !F.rate.has(triedP(p) ? p.rating : 0)) return false;
     if (F.extras.size && ![...F.extras].every(x => p.extras.includes(x))) return false;
     if (F.terr && !p.extras.includes('Terraza')) return false;
     if (wantSun) { const r = SUN.get(sunKey(p)); if (!r || r.err || !r.sun) return false; }
@@ -473,7 +479,7 @@ function renderList() {
     ${thumbHtml(p)}
     <div class="info"><h3><span>${esc(p.name)}</span>${p.fav ? ico.heart.replace('<svg', '<svg class="heart"') : ''}</h3>
     <div class="meta">${esc([p.barrio, p.precio ? '€'.repeat(p.precio) : '', p.rating ? '★ ' + p.rating : (p.g?.rating ? 'Google ' + p.g.rating : '')].filter(Boolean).join(' · ') || p.address)}</div>
-    <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
+    <div class="tags"><span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
   hydrate($('#list')); gThumbs($('#list'));
 }
 /* miniatura de la lista: siempre la foto principal de Google; la propia solo si Google no tiene */
@@ -581,12 +587,12 @@ const M = {
     if (this.kind === 'leaflet') {
       this.layer.clearLayers();
       for (const p of items) { if (p.lat == null) continue;
-        const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: PIN(COL[p.estado] || COL.quiero, p.fav, p.id === selId), className: '', iconSize: [36, 44], iconAnchor: [18, 43] }), title: p.name, zIndexOffset: p.id === selId ? 1000 : 0 });
+        const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: PIN(colOf(p), p.fav, p.id === selId), className: '', iconSize: [36, 44], iconAnchor: [18, 43] }), title: p.name, zIndexOffset: p.id === selId ? 1000 : 0 });
         m.on('click', click(p)); this.layer.addLayer(m); }
     } else {
       for (const m of this.markers.values()) m.map = null; this.markers.clear();
       for (const p of items) { if (p.lat == null) continue;
-        const m = new this.AME({ map: this.map, position: { lat: p.lat, lng: p.lng }, content: this.el(PIN(COL[p.estado] || COL.quiero, p.fav, p.id === selId)), title: p.name, zIndex: p.id === selId ? 999 : 1, gmpClickable: true });
+        const m = new this.AME({ map: this.map, position: { lat: p.lat, lng: p.lng }, content: this.el(PIN(colOf(p), p.fav, p.id === selId)), title: p.name, zIndex: p.id === selId ? 999 : 1, gmpClickable: true });
         m.addListener('click', click(p)); this.markers.set(p.id, m); }
     }
   },
@@ -907,7 +913,7 @@ bsBody.addEventListener('click', e => {
     if (b.dataset.qz !== undefined) { F.zona.clear(); zonaChanged(false); return renderAll(); }
     if (b.dataset.q !== undefined || b.dataset.ql) {
       if (b.dataset.ql) F.lista.delete(b.dataset.ql);
-      else if (b.dataset.q === 'fav') F.fav = !F.fav; else if (b.dataset.q) F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; else { F.estado = ''; F.fav = false; F.lista.clear(); }
+      else if (b.dataset.q === 'fav') { F.fav = !F.fav; F.estado = ''; } else if (b.dataset.q) { F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; F.fav = false; } else { F.estado = ''; F.fav = false; F.lista.clear(); }
       return renderAll();
     }
     if (b.id === 'openBtn') { F.open = !F.open; if (F.open && !S.places.some(p => p.g?.periods?.length)) toast('Solo funciona con sitios que tienen horario de Google'); return renderAll(); }
@@ -1209,7 +1215,7 @@ function histHtml() {
   if (!items.length) return '';
   return `<div class="sg-hh"><h4>Recientes</h4><button class="mini" data-hclear>Borrar historial</button></div>` + items.map((h, i) => {
     const p = h.t === 'p' ? byId(h.id) : null, title = h.t === 'q' ? h.q : p ? p.name : h.name, sub = h.t === 'q' ? 'Búsqueda' : p ? (p.barrio || p.address || '') : (h.address || '');
-    return `<div class="sg hrow"><button class="hgo" data-h="${HIST.indexOf(h)}">${p ? `<span class="sdot" style="background:${COL[p.estado]}"></span>` : ico.clock}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span></button><button class="hx" data-hx="${HIST.indexOf(h)}" aria-label="Quitar">${ico.x}</button></div>`; }).join('');
+    return `<div class="sg hrow"><button class="hgo" data-h="${HIST.indexOf(h)}">${p ? `<span class="sdot" style="background:${colOf(p)}"></span>` : ico.clock}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span></button><button class="hx" data-hx="${HIST.indexOf(h)}" aria-label="Quitar">${ico.x}</button></div>`; }).join('');
 }
 function renderSugg(loading) {
   const q = qEl.value.trim(), box = $('#sugg'); $('#qClear').hidden = !q;
@@ -1218,7 +1224,7 @@ function renderSugg(loading) {
   const nq = norm(q);
   const mine = S.places.filter(p => norm([p.name, p.address, p.barrio, p.tipos.join(' ')].join(' ')).includes(nq)).slice(0, 5);
   const ext = UI.sres;
-  box.innerHTML = (mine.length ? `<h4>Mis sitios</h4>` + mine.map(p => `<button class="sg" data-sp="${p.id}"><span class="sdot" style="background:${COL[p.estado]}"></span><span><b>${esc(p.name)}</b><small>${esc(p.barrio || p.address || '')}</small></span></button>`).join('') : '')
+  box.innerHTML = (mine.length ? `<h4>Mis sitios</h4>` + mine.map(p => `<button class="sg" data-sp="${p.id}"><span class="sdot" style="background:${colOf(p)}"></span><span><b>${esc(p.name)}</b><small>${esc(p.barrio || p.address || '')}</small></span></button>`).join('') : '')
     + `<h4>${gReady() ? 'En Google Maps' : 'En el mapa'}</h4>`
     + (loading ? '<p class="muted sgp">Buscando…</p>' : ext ? (ext.length ? ext.map((r, i) => `<button class="sg" data-sr="${i}">${ico.g}<span><b>${esc(r.name)}</b><small>${esc(r.address || '')}</small></span></button>`).join('') : '<p class="muted sgp">Sin resultados. Prueba con nombre y ciudad.</p>')
       : `<button class="sg" data-sgo>${ico.search}<span><b>Buscar «${esc(q)}»</b><small>Cerca de la zona del mapa</small></span></button>`)
@@ -1337,7 +1343,7 @@ $('#viewer').addEventListener('click', e => { if (e.target.closest('img') && !e.
 const gal = (ids, kind, sm) => `<div class="gal${sm ? ' sm' : ''}">${ids.map(id => `<button class="ph" data-img="${id}" data-view="${id}" aria-label="Ver foto"><span class="rm" data-rm="${kind}" data-img-id="${id}" role="button" aria-label="Quitar">✕</span></button>`).join('')}<label class="addph">${ico.save.replace('viewBox', 'style="transform:rotate(180deg)" viewBox')}<br>Añadir<input type="file" accept="image/*" multiple data-up="${kind}"></label></div>`;
 const starsHtml = (n, attr = 'data-rate') => `<div class="stars">${[1, 2, 3, 4, 5].map(i => `<button class="${i <= n ? 'on' : ''}" ${attr}="${i}" aria-label="${i} estrellas">${ico.star}</button>`).join('')}</div>`;
 const gGal = uris => `<div class="gal gph">${uris.map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>`;
-const nameDot = p => `<span class="ndot" style="background:${COL[p.estado]}" title="${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}"></span>${p.fav ? ico.heart.replace('<svg', '<svg class="nheart"') : ''}`;
+const nameDot = p => p.fav ? ico.heart.replace('<svg', '<svg class="nheart"') : `<span class="ndot" style="background:${colOf(p)}" title="${estLabel(p)}"></span>`;
 function openDetail(id, back) {
   const p = byId(id); if (!p) return;
   const same = UI.view === 'place' && UI.pid === id;
@@ -1352,7 +1358,7 @@ function openDetail(id, back) {
   const c = { name: p.name, address: p.address, lat: p.lat, lng: p.lng, web: p.web, phone: p.phone, ig: p.ig, city: p.city, barrio: p.barrio, g: p.g, gd };
   bsShow(headRow(`${nameDot(p)}${esc(p.name)}`, `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn on" data-act="unsave" aria-label="Guardado">${ico.bmOn}</button>`), `<div data-pid="${p.id}">
   <div class="pad dh" style="padding-top:2px;padding-bottom:12px">
-    <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${[...p.tipos, ...p.momentos, ...p.planes].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
+    <div class="tags"><span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${[...p.tipos, ...p.momentos, ...p.planes].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
   </div>
   ${heroImg ? `<div class="hero bs-hero" ${heroImg}></div>` : ''}
   <div class="pad" style="display:grid;gap:14px">
@@ -1389,11 +1395,11 @@ const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
 bs.addEventListener('click', async e => {
   const p = curP(); const t = e.target.closest('button,[data-rm]'); if (!t || !p) return;
   if (t.dataset.rm) { e.stopPropagation(); if (!await ask('¿Quitar esta foto?', 'Quitar')) return; const k = t.dataset.imgId; p.photos = p.photos.filter(x => x !== k); delImg(k); save(); openDetail(p.id); return; }
-  if (t.dataset.estado) { p.estado = t.dataset.estado; save(); renderAll(); openDetail(p.id); return; }
+  if (t.dataset.estado) { p.estado = t.dataset.estado; p.fav = false; save(); renderAll(); openDetail(p.id); return; }
   if (t.dataset.rate) { const n = +t.dataset.rate; p.rating = p.rating === n ? 0 : n; save(); openDetail(p.id); return; }
   if (t.dataset.delc) { p.comments = p.comments.filter(c => c.id !== t.dataset.delc); save(); openDetail(p.id); return; }
   const a = t.dataset.act;
-  if (a === 'fav') { p.fav = !p.fav; save(); renderAll(); openDetail(p.id); }
+  if (a === 'fav') { p.fav = !p.fav; p.estado = p.fav ? '' : 'ido'; save(); renderAll(); openDetail(p.id); }
   else if (a === 'share') shareCtx();
   else if (a === 'unsave') { if (await ask(`¿Quitar «${p.name}» de tus guardados?`, 'Quitar')) { allImgs(p).forEach(delImg); S.places = S.places.filter(x => x !== p); save(); UI.back = null; selId = null; bsClose(); renderAll(); toast('Quitado de guardados'); } }
   else if (a === 'edit') openForm(p.id);
@@ -1439,7 +1445,7 @@ function openVisit(p, vid) {
     f.onchange = async e => { const inp = e.target.closest('[data-up]'); if (!inp) return; sync(); toast('Guardando ticket…'); draft.tickets.push(...await storeFiles([...inp.files], 2200)); draw(); };
     f.onsubmit = e => { e.preventDefault(); sync(); v.tickets.filter(x => !draft.tickets.includes(x)).forEach(delImg);
       Object.assign(v, draft, { total: draft.total === '' ? '' : +draft.total, people: +draft.people || '' });
-      if (!vid) p.visits.push(v); if (p.estado !== 'ido') p.estado = 'ido'; save(); closeDlg(); renderAll(); openDetail(p.id); };
+      if (!vid) p.visits.push(v); if (p.estado !== 'ido' && !p.fav) p.estado = 'ido'; save(); closeDlg(); renderAll(); openDetail(p.id); };
   };
   draw();
 }
@@ -1548,12 +1554,12 @@ $('#sheetBody').addEventListener('click', async e => {
     else { Object.assign(D, { name: D.name || r.name, address: r.address, lat: r.lat, lng: r.lng, barrio: r.barrio || D.barrio, city: r.city || D.city }); if (r.name) D.name = r.name; }
     M.fly(D, 16); drawForm(); return; }
   syncForm();
-  if (t.dataset.st) { D.estado = t.dataset.st; drawForm(); }
+  if (t.dataset.st) { D.estado = t.dataset.st; D.fav = false; drawForm(); }
   else if (t.dataset.frate) { const n = +t.dataset.frate; D.rating = D.rating === n ? 0 : n; drawForm(); }
   else if (t.dataset.pr) { const n = +t.dataset.pr; D.precio = D.precio === n ? 0 : n; drawForm(); }
   else if (t.dataset.tg) { const k = t.dataset.tg, v = t.dataset.v; D[k] = D[k].includes(v) ? D[k].filter(x => x !== v) : [...D[k], v]; drawForm(); }
   else if (t.dataset.addtag) { const k = t.dataset.addtag; const v = $(`[data-newtag="${k}"]`).value.trim(); if (v) { if (!D[k].includes(v)) D[k].push(v); if (k === 'listas' && !S.lists.includes(v)) { S.lists.push(v); save(); } drawForm(); } }
-  else if (t.dataset.act === 'fav') { D.fav = !D.fav; drawForm(); }
+  else if (t.dataset.act === 'fav') { D.fav = !D.fav; D.estado = D.fav ? '' : 'ido'; drawForm(); }
   else if (t.dataset.act === 'search') doSearch();
   else if (t.dataset.act === 'pick') startPick();
 });
@@ -1596,7 +1602,7 @@ function openMenu() {
 function openRanking() {
   const map = new Map();
   for (const p of S.places) for (const r of p.recs) { const k = norm(r.name || r.ig); if (!map.has(k)) map.set(k, { name: r.name, ig: r.ig, places: [] }); const o = map.get(k); if (!o.ig && r.ig) o.ig = r.ig; o.places.push(p); }
-  const rows = [...map.values()].map(o => { const rated = o.places.filter(p => p.estado === 'ido' && p.rating); return { ...o, avg: rated.length ? rated.reduce((s, p) => s + p.rating, 0) / rated.length : null, tried: rated.length }; })
+  const rows = [...map.values()].map(o => { const rated = o.places.filter(p => triedP(p) && p.rating); return { ...o, avg: rated.length ? rated.reduce((s, p) => s + p.rating, 0) / rated.length : null, tried: rated.length }; })
     .sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.places.length - a.places.length);
   openDlg(`<div class="pad"><div class="row" style="justify-content:space-between"><h3 style="font-size:22px">Quién acierta más</h3><button class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
     <p class="muted">Media de tus valoraciones en los sitios que te recomendaron y ya has probado.</p>
@@ -1728,7 +1734,7 @@ async function runImport(max, onlyM30) {
     if (!loc) { notFound++; paint(); continue; }
     if (onlyM30 && !inM30(loc.lat, loc.lng)) { outside++; paint(); continue; }
     if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
-    const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: 'quiero', fav: !!it.star || /favorit/.test(ln) });
+    const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: it.star ? '' : 'quiero', fav: !!it.star || /favorit/.test(ln) });
     if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });
     if (!/quiero ir|want to go|favorit|destacad|starred/.test(ln) && it.list) { if (!S.lists.includes(it.list)) S.lists.push(it.list); p.listas = [it.list]; }
     if (gReady()) { try { const gid = loc.gid || (await gSearch(`${it.name} Madrid`))[0]?.gid; if (gid) { const d = await gDetails(gid); applyG(p, d, false); if (d.tags) for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; } } catch (e) {} }
