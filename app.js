@@ -1225,12 +1225,12 @@ function renderSugg(loading) {
     + `<button class="sg" data-sadd>${ico.plus}<span><b>Añadir «${esc(q)}» a mano</b><small>Y márcalo tú en el mapa</small></span></button>`;
   box.hidden = false;
 }
-async function extSearch() {
-  const q = qEl.value.trim(); if (!q) return; histAdd({ t: 'q', q }); const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
+async function extSearch(auto) {
+  const q = qEl.value.trim(); if (!q) return; if (auto !== true) histAdd({ t: 'q', q }); const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
   let r = []; try { r = gReady() ? await gSearch(q) : await osmSearch(q); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== sSeq) return; UI.sres = r; renderSugg();
 }
-qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 2) sTimer = setTimeout(extSearch, 450); });
+qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 2) sTimer = setTimeout(() => extSearch(true), 450); });
 qEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); extSearch(); } else if (e.key === 'Escape') qEl.blur(); });
 qEl.addEventListener('focus', () => { closeLayers(); if (UI.view && UI.state !== 'hidden') bsSet('peek'); renderSugg(); });
 qEl.addEventListener('blur', () => setTimeout(renderSugg, 150));
