@@ -6,4 +6,6 @@ window.MAPETITO_CLOUD = {
   providers: ['apple', 'google'],  // botones de acceso con Apple y Google
   appleClientId: 'com.anxelacf.bocado',  // bundle id de la app de iPhone
   appRedirect: 'mapetito://login',  // vuelta a la app tras entrar con Google
+  shareUrl: 'https://anxelacf.github.io/bocado/',  // enlace al compartir un sitio
+  appStoreUrl: '',  // poner aquí el enlace de la App Store cuando esté publicada
 };
