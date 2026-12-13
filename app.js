@@ -11,6 +11,12 @@ const fmtDate = s => { if (!s) return ''; const [y,m,d] = s.split('-').map(Numbe
 const eur = n => (n === '' || n == null || isNaN(n)) ? '' : Number(n).toLocaleString('es-ES', {style:'currency', currency:'EUR'});
 const igHandle = s => { s = String(s || '').trim(); const m = s.match(/instagram\.com\/([A-Za-z0-9._]+)/); if (m) return m[1]; return s.replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, ''); };
 const ico = {
+  bm: '<svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1zm1 2v12.6l5-2.9 5 2.9V5z"/></svg>',
+  bmOn: '<svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="m12 2 4.2 4.2-1.4 1.4L13 5.8V15h-2V5.8L9.2 7.6 7.8 6.2zM5 10h4v2H6v8h12v-8h-3v-2h4a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1z"/></svg>',
+  dir: '<svg viewBox="0 0 24 24"><path d="M21.7 11.3 12.7 2.3a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5z"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zM5 10v10h14V10zm2 2h4v4H7z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24"><path d="M5 2h11l3 3v15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 6v2h10V8zm0 4v2h10v-2zm0 4v2h6v-2z"/></svg>',
   heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.4 1.1 4.4 2.5 1-1.4 2.4-2.5 4.4-2.5 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 2.8 2.8 6 6.5.7-4.9 4.4 1.4 6.4L12 17l-5.8 3.3 1.4-6.4-4.9-4.4 6.5-.7z"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>',
@@ -594,20 +600,36 @@ async function gSearch(q) {
   return places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng() }));
 }
 const PRICE = { INEXPENSIVE: 1, MODERATE: 2, EXPENSIVE: 3, VERY_EXPENSIVE: 4 };
+const GFIELDS_MORE = ['hasOutdoorSeating', 'isReservable', 'allowsDogs', 'isGoodForGroups', 'servesBreakfast', 'servesBrunch', 'servesLunch', 'servesDinner', 'isGoodForChildren', 'reviews', 'googleMapsLinks'];
+const gCache = new Map(); // placeId -> datos completos de Google (fotos, reseñas…) de esta sesión
+/* etiquetas de Mapetito a partir de los datos de Google */
+function gTags(p) {
+  const on = k => p[k] === true;
+  return {
+    extras: [on('hasOutdoorSeating') && 'Terraza', on('isReservable') && 'Admite reservas', on('allowsDogs') && 'Pet friendly', on('isGoodForGroups') && 'Para grupos'].filter(Boolean),
+    momentos: [on('servesBreakfast') && 'Desayuno', on('servesBrunch') && 'Brunch', (on('servesLunch') || on('servesDinner')) && 'Comer / cenar'].filter(Boolean),
+    planes: [on('isGoodForChildren') && 'Con niños'].filter(Boolean),
+  };
+}
 async function gDetails(id) {
+  if (gCache.has(id)) return gCache.get(id);
   const { Place } = await google.maps.importLibrary('places');
   const p = new Place({ id, requestedLanguage: 'es' });
-  await p.fetchFields({ fields: GFIELDS_FULL });
+  try { await p.fetchFields({ fields: [...GFIELDS_FULL, ...GFIELDS_MORE] }); } catch (e) { await p.fetchFields({ fields: GFIELDS_FULL }); }
   const comp = t => p.addressComponents?.find(c => c.types.includes(t))?.longText || '';
   const hours = p.regularOpeningHours;
-  return {
+  const d = {
     name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), web: p.websiteURI || '', phone: p.nationalPhoneNumber || '',
     barrio: comp('neighborhood') || comp('sublocality_level_1') || comp('sublocality') || '', city: comp('locality'),
     precio: PRICE[p.priceLevel] || 0, type: p.primaryTypeDisplayName || '',
     g: { placeId: p.id, rating: p.rating ?? null, count: p.userRatingCount ?? 0, uri: p.googleMapsURI || '', hours: hours?.weekdayDescriptions || [],
-      periods: (hours?.periods || []).map(x => ({ open: x.open && { day: x.open.day, hour: x.open.hour, minute: x.open.minute }, close: x.close && { day: x.close.day, hour: x.close.hour, minute: x.close.minute } })), updated: Date.now() },
-    photoUris: (p.photos || []).slice(0, 6).map(ph => ph.getURI({ maxWidth: 900 })),
+      periods: (hours?.periods || []).map(x => ({ open: x.open && { day: x.open.day, hour: x.open.hour, minute: x.open.minute }, close: x.close && { day: x.close.day, hour: x.close.hour, minute: x.close.minute } })), reservable: p.isReservable === true, updated: Date.now() },
+    photoUris: (p.photos || []).slice(0, 10).map(ph => ph.getURI({ maxWidth: 1200 })),
+    tags: gTags(p), reservable: p.isReservable === true,
+    reviews: (p.reviews || []).map(r => ({ a: r.authorAttribution?.displayName || '', ap: r.authorAttribution?.photoURI || '', r: r.rating || 0, t: r.text || '', d: r.publishTime ? +new Date(r.publishTime) : 0, rel: r.relativePublishTimeDescription || '' })),
+    links: { reviews: p.googleMapsLinks?.reviewsURI || '', dir: p.googleMapsLinks?.directionsURI || '', photos: p.googleMapsLinks?.photosURI || '' },
   };
+  gCache.set(id, d); return d;
 }
 function parseGmapsUrl(u) {
   const out = {}; let m;
@@ -802,6 +824,132 @@ function showResults(state) {
     : `<div class="empty"><h3>Nada por aquí</h3><p>Mueve el mapa o prueba otra etiqueta.</p></div>`, state);
 }
 
+/* ============ ficha del local: botones, reservas, carta, reseñas y compartir ============ */
+const native = () => !!window.Capacitor?.isNativePlatform?.();
+function openURL(u) { if (!u) return; const B = window.Capacitor?.Plugins?.Browser; if (B && native()) B.open({ url: u, presentationStyle: 'popover' }); else window.open(u, '_blank', 'noopener'); }
+/* lee la web del local (en la app de iPhone se puede; en el navegador lo suele bloquear la web) */
+async function fetchText(u) {
+  const H = window.Capacitor?.Plugins?.CapacitorHttp;
+  if (H && native()) { const r = await H.get({ url: u, headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'es-ES,es;q=0.9' }, responseType: 'text' }); return typeof r.data === 'string' ? r.data : ''; }
+  const r = await fetch(u); return r.ok ? r.text() : '';
+}
+const BOOK_RE = /covermanager\.com|thefork\.|eltenedor\.|opentable\.|resy\.com|sevenrooms\.com|exploretock\.com|bookatable\.|restoo\.|tablein\.|quandoo\.|resdiary\.com|meitre\.|mesa247|tableo\.|guestonline\.|zenchef\.|dish\.co|reservas\.|\/reservas?\b|\/booking\b|\/book\b/i;
+const SITE_KEY = 'mapetito.webs';
+const siteMem = (() => { try { return JSON.parse(localStorage.getItem(SITE_KEY) || '{}'); } catch (e) { return {}; } })();
+const sitePending = new Map();
+/* busca en la web del local el enlace de reservas y el de la carta (se guarda una semana) */
+function siteInfo(web) {
+  if (!web) return Promise.resolve({});
+  const c = siteMem[web]; if (c && Date.now() - c.t < 7 * 864e5) return Promise.resolve(c);
+  if (sitePending.has(web)) return sitePending.get(web);
+  const pr = (async () => {
+    let out = { t: Date.now(), book: '', menu: '' };
+    try {
+      const html = await fetchText(web); const doc = new DOMParser().parseFromString(html, 'text/html');
+      const abs = h => { try { return new URL(h, web).href; } catch (e) { return ''; } };
+      let bookTxt = '', menuTxt = '', menuPdf = '';
+      for (const el of doc.querySelectorAll('iframe[src],script[src]')) { const u = abs(el.getAttribute('src')); if (/covermanager\.com\/reserv|thefork|opentable|sevenrooms|resy\.com|zenchef/.test(u) && el.tagName === 'IFRAME') { out.book ||= u; } }
+      for (const a of doc.querySelectorAll('a[href]')) {
+        const u = abs(a.getAttribute('href')); if (!/^https?:/.test(u)) continue;
+        const txt = norm([a.textContent, a.title, a.getAttribute('aria-label')].join(' ')).trim();
+        if (!out.book && /covermanager|thefork|eltenedor|opentable|resy\.com|sevenrooms|exploretock|bookatable|restoo|tablein|quandoo|resdiary|meitre|zenchef|tableo|guestonline/i.test(u)) out.book = u;
+        if (!bookTxt && /reserv|book a table|book now|booking/.test(txt) && BOOK_RE.test(u + ' /reservas')) bookTxt = u;
+        if (/\bcarta\b|\bmenu\b|\bmenus\b|nuestra carta|la carta|food|bebidas/.test(txt)) { if (/\.pdf(\?|$)/i.test(u)) menuPdf ||= u; else menuTxt ||= u; }
+        else if (/carta|menu/i.test(u) && /\.pdf(\?|$)/i.test(u)) menuPdf ||= u;
+      }
+      out.book ||= bookTxt; out.menu = menuPdf || menuTxt;
+    } catch (e) { out.err = 1; out.t = Date.now() - 6.9 * 864e5; }
+    siteMem[web] = out; try { localStorage.setItem(SITE_KEY, JSON.stringify(siteMem)); } catch (e) {}
+    sitePending.delete(web); return out;
+  })();
+  sitePending.set(web, pr); return pr;
+}
+/* lo que se muestra en la ficha: une lo guardado con lo que llega de Google */
+function ctxNow() {
+  if (UI.view === 'place') { const p = byId(UI.pid); if (!p) return null; const gd = p.g?.placeId ? gCache.get(p.g.placeId) : null;
+    return { name: p.name, address: p.address, lat: p.lat, lng: p.lng, web: p.web, phone: p.phone, ig: p.ig, city: p.city, barrio: p.barrio, g: p.g, gd }; }
+  if (UI.view === 'ext' && UI.ext) { const d = UI.ext; return Object.assign({}, d, { gd: d.gid ? gCache.get(d.gid) || d : null }); }
+  return null;
+}
+const dirLink = c => c.gd?.links?.dir || (c.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}` + (c.g?.placeId ? `&destination_place_id=${c.g.placeId}` : '') : '');
+function actionsHtml(c) {
+  const ig = igHandle(c.ig || ''), dl = dirLink(c);
+  const reviews = c.gd?.reviews?.length || c.g?.rating;
+  const canBook = c.gd?.reservable || c.g?.reservable || siteMem[c.web]?.book;
+  return `<div class="links">
+      ${dl ? `<a class="lnk" href="${esc(dl)}" target="_blank" rel="noopener">${ico.dir}<span>Cómo llegar</span></a>` : ''}
+      ${c.web ? `<a class="lnk" href="${esc(c.web)}" target="_blank" rel="noopener">${ico.web}<span>Web</span></a>` : ''}
+      ${c.phone ? `<a class="lnk" href="tel:${esc(c.phone.replace(/\s/g, ''))}">${ico.phone}<span>Llamar</span></a>` : ''}
+      <a class="lnk ig" href="${esc(ig ? 'https://instagram.com/' + ig : igSearch(c))}" target="_blank" rel="noopener">${ico.ig}<span>Instagram</span></a>
+    </div>
+    <div class="pills" id="pills">${canBook ? `<button class="pill pri" data-pa="book">${ico.cal}Reservar</button>` : ''}<button class="pill" data-pa="menu">${ico.menu}Carta</button>${reviews ? `<button class="pill" data-pa="reviews">${ico.star}Reseñas</button>` : ''}</div>`;
+}
+/* después de pintar la ficha: mira en la web si hay reservas para enseñar el botón */
+function checkBooking(web) {
+  if (!web || siteMem[web]) return;
+  siteInfo(web).then(info => { const pl = $('#pills', bs); if (!info.book || !pl || pl.querySelector('[data-pa="book"]')) return; const c = ctxNow(); if (!c || c.web !== web) return;
+    pl.insertAdjacentHTML('afterbegin', `<button class="pill pri" data-pa="book">${ico.cal}Reservar</button>`); });
+}
+async function pillAction(kind) {
+  const c = ctxNow(); if (!c) return;
+  const gUri = c.g?.uri || (c.g?.placeId ? `https://www.google.com/maps/place/?q=place_id:${c.g.placeId}` : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([c.name, c.address].filter(Boolean).join(', ')));
+  if (kind === 'reviews') return openReviews(c, gUri);
+  const info = c.web ? await siteInfo(c.web) : {};
+  if (kind === 'book') return openURL(info.book || gUri);
+  if (kind === 'menu') { if (info.menu) return openURL(info.menu); toast('No encuentro la carta en su web: te abro sus fotos en Google'); return openURL(c.gd?.links?.photos || gUri); }
+}
+const RV = { stars: 0 };
+function openReviews(c, gUri) {
+  RV.stars = 0; RV.c = c; RV.uri = c.gd?.links?.reviews || gUri;
+  openSheet(`<div class="fsheet"><div class="fs-head"><h2>Reseñas</h2><button class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div><div class="filters" id="rvBox"></div></div>`);
+  $('.sheet-card', sheet).classList.add('tall'); renderReviews();
+}
+function renderReviews() {
+  const c = RV.c, all = [...(c.gd?.reviews || [])].sort((a, b) => b.d - a.d), list = RV.stars ? all.filter(r => r.r === RV.stars) : all;
+  const rating = c.gd?.g?.rating ?? c.g?.rating, count = c.gd?.g?.count ?? c.g?.count;
+  $('#rvBox').innerHTML = `${rating ? `<div class="rv-sum"><b>${String(rating).replace('.', ',')}</b><span class="rv-st">${'★'.repeat(Math.round(rating))}</span><span class="muted">${count || ''} reseñas en Google</span></div>` : ''}
+    <div class="chips rv-f"><button class="chip${!RV.stars ? ' on' : ''}" data-rvf="0">Más recientes</button>${[5, 4, 3, 2, 1].map(n => `<button class="chip${RV.stars === n ? ' on' : ''}" data-rvf="${n}">${n} ★</button>`).join('')}</div>
+    ${list.length ? list.map(r => `<div class="rv"><div class="rv-h">${r.ap ? `<img src="${esc(r.ap)}" alt="" referrerpolicy="no-referrer">` : `<span class="rv-av">${esc((r.a || '?')[0])}</span>`}<div><b>${esc(r.a)}</b><div class="muted"><span class="rv-st">${'★'.repeat(r.r)}</span> · ${esc(r.rel || (r.d ? fmtDate(new Date(r.d).toISOString().slice(0, 10)) : ''))}</div></div></div>${r.t ? `<p>${esc(r.t)}</p>` : ''}</div>`).join('')
+      : `<p class="muted pad">${all.length ? 'No hay reseñas con esas estrellas entre las que da Google.' : gReady() ? 'Google no ha devuelto reseñas de este sitio.' : 'Conecta Google Maps en Ajustes para ver las reseñas aquí.'}</p>`}
+    <a class="btn ghost rv-more" href="${esc(RV.uri)}" target="_blank" rel="noopener">Ver todas en Google Maps</a>
+    <p class="sunnote">Google solo deja a las apps enseñar sus 5 reseñas más relevantes; aquí las tienes de la más nueva a la más antigua. El resto están en Google Maps.</p>`;
+}
+$('#sheetBody').addEventListener('click', e => { const b = e.target.closest('[data-rvf]'); if (!b || !$('#rvBox')) return; RV.stars = +b.dataset.rvf; renderReviews(); });
+bs.addEventListener('click', e => { const b = e.target.closest('[data-pa]'); if (b) pillAction(b.dataset.pa); });
+
+/* compartir: enlace a Mapetito que abre el local */
+const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+function shareLink(c) {
+  const data = { n: c.name, a: c.address || '', lat: c.lat != null ? +(+c.lat).toFixed(6) : null, lng: c.lng != null ? +(+c.lng).toFixed(6) : null, gid: c.g?.placeId || c.gid || '' };
+  return (CFG.shareUrl || location.origin + location.pathname) + '?sitio=' + b64u(JSON.stringify(data));
+}
+async function shareCtx() {
+  const c = ctxNow(); if (!c) return; const url = shareLink(c), title = c.name;
+  const text = `${c.name} en Mapetito`;
+  try {
+    const SP = window.Capacitor?.Plugins?.Share;
+    if (SP && native()) return await SP.share({ title, text, url, dialogTitle: 'Compartir' });
+    if (navigator.share) return await navigator.share({ title, text, url });
+    await navigator.clipboard.writeText(url); toast('Enlace copiado');
+  } catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) { try { await navigator.clipboard.writeText(url); toast('Enlace copiado'); } catch (_) {} } }
+}
+/* abrir un enlace compartido */
+function openShared(raw) {
+  let d; try { d = JSON.parse(unb64u(raw)); } catch (e) { return; }
+  const mine = (d.gid && S.places.find(p => p.g?.placeId === d.gid)) || findSaved({ name: d.n, lat: d.lat, lng: d.lng });
+  setTab('explore');
+  if (mine) return openDetail(mine.id);
+  if (d.gid && gReady()) return previewG(d.gid);
+  if (d.lat != null) showExt({ source: 'osm', name: d.n, address: d.a, lat: d.lat, lng: d.lng });
+}
+function sharedBanner(raw) {
+  if (native() || !/iPhone|iPad|Android/i.test(navigator.userAgent)) return;
+  const el = document.createElement('div'); el.className = 'appban';
+  el.innerHTML = `<img src="icons/icon-192.png" alt=""><div><b>Mapetito</b><small>Ábrelo en la app</small></div><a class="btn pri" href="mapetito://sitio?d=${encodeURIComponent(raw)}">Abrir</a>${CFG.appStoreUrl ? `<a class="btn ghost" href="${esc(CFG.appStoreUrl)}">Descargar</a>` : ''}<button class="icon-btn" aria-label="Cerrar">${ico.x}</button>`;
+  el.querySelector('button').onclick = () => el.remove(); document.body.append(el);
+}
+
 /* --- vista: sitio que aún no está guardado (Google, OpenStreetMap o punto marcado) --- */
 function showExt(d, back) {
   const mine = d.gid ? S.places.find(p => p.g?.placeId === d.gid) : d.source === 'osm' ? findSaved(d) : null;
@@ -809,21 +957,25 @@ function showExt(d, back) {
   leaveView(); UI.view = 'ext'; UI.ext = d; UI.back = back || null; UI.pid = null;
   if (selId) { selId = null; M.setMarkers(M.last); }
   const open = isOpenNow(d.g?.periods);
-  const glink = d.g?.uri || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.source === 'pin' ? `${d.lat},${d.lng}` : [d.name, d.address].filter(Boolean).join(', '));
-  bsShow(headRow(esc(d.name), esc(d.type || (d.source === 'pin' ? 'Mantén pulsado el mapa para mover el punto' : ''))),
+  const tg = d.tags || {}, tagList = [...(tg.momentos || []), ...(tg.planes || []), ...(tg.extras || [])];
+  const c = Object.assign({}, d, { gd: d.gid ? d : null });
+  bsShow(headRow(esc(d.name), esc(d.type || (d.source === 'pin' ? 'Mantén pulsado el mapa para mover el punto' : '')), `<button class="icon-btn" data-ext="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-ext="save" aria-label="Guardar en Mapetito">${ico.bm}</button>`),
     `<div class="pad" style="display:grid;gap:12px;padding-top:4px">
-    ${d.g?.rating || open != null || d.precio ? `<div class="ginfo">${d.g?.rating ? `<span class="gr">★ ${String(d.g.rating).replace('.', ',')}</span><span class="muted">${d.g.count} reseñas</span>` : ''}${d.precio ? `<span class="tag">${'€'.repeat(d.precio)}</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>` : ''}
+    ${d.precio || tagList.length ? `<div class="tags">${d.precio ? `<span class="tag">${'€'.repeat(d.precio)}</span>` : ''}${tagList.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${d.g?.rating || open != null ? `<div class="ginfo">${d.g?.rating ? `<span class="gr">★ ${String(d.g.rating).replace('.', ',')}</span><span class="muted">${d.g.count} reseñas</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>` : ''}
     <p class="muted" style="margin:0" id="extAddr">${esc(d.address || (d.source === 'pin' ? 'Buscando la dirección…' : ''))}</p>
     ${d.g?.hours?.length ? `<details><summary>Horario</summary><ul>${d.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : d.hours ? `<p class="muted" style="margin:0">Horario: ${esc(d.hours)}</p>` : ''}
-    ${d.photoUris?.length ? `<div class="gal sm">${d.photoUris.map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>` : ''}
-    <div class="row">${d.web ? `<a class="lnk" href="${esc(d.web)}" target="_blank" rel="noopener">${ico.web}<span>Web</span></a>` : ''}${d.phone ? `<a class="lnk" href="tel:${esc(d.phone.replace(/\s/g, ''))}">${ico.phone}<span>Llamar</span></a>` : ''}</div>
-    <div class="actions ext-act"><a class="btn ghost" style="display:grid;place-items:center;text-decoration:none;color:inherit" href="${esc(glink)}" target="_blank" rel="noopener">Ver en Google Maps</a><button class="btn pri" data-ext="save">Guardar en Mapetito</button></div></div>`, 'half');
+    ${actionsHtml(c)}
+    ${d.photoUris?.length ? gGal(d.photoUris) : ''}</div>`, 'half');
+  checkBooking(d.web);
   M.setTemp(d); M.fly(d, 16);
 }
-bsBody.addEventListener('click', e => {
-  if (UI.view !== 'ext' || !e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
+bs.addEventListener('click', e => {
+  if (UI.view !== 'ext') return;
+  if (e.target.closest('[data-ext="share"]')) return shareCtx();
+  if (!e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
   let pre;
-  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); }
+  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
   else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || '') };
   openForm(null, pre);
 });
@@ -978,13 +1130,24 @@ let tt; function toast(t) { const el = $('#toast'); el.textContent = t; el.hidde
 sheet.addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#vform,#rform')) closeSheet(); });
 dlg.addEventListener('click', e => { if (e.target.closest('[data-close]') && !dlg.dataset.locked) closeDlg(); });
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('#viewer').hidden) $('#viewer').hidden = true; else if (!dlg.hidden) closeDlg(); else if (!sheet.hidden) closeSheet(); else if (!$('#layers').hidden) closeLayers(); else if (UI.view) { leaveView(); bsClose(); } });
-document.addEventListener('click', async e => { const ph = e.target.closest('[data-view]'); if (!ph || e.target.closest('.rm')) return; const u = ph.dataset.src || await imgURL(ph.dataset.view); if (u) { $('#viewerImg').src = u; $('#viewer').hidden = false; } });
-$('#viewer').addEventListener('click', () => $('#viewer').hidden = true);
+/* visor de fotos: carrusel que se desliza a izquierda y derecha */
+document.addEventListener('click', async e => {
+  const ph = e.target.closest('[data-view]'); if (!ph || e.target.closest('.rm') || ph.closest('#viewer')) return;
+  let group = ph.closest('.gal') ? [...ph.closest('.gal').querySelectorAll('[data-view]')] : [ph], i = group.indexOf(ph);
+  if (ph.classList.contains('bs-hero') && ph.dataset.src) { const gg = $('.gph', bs); if (gg) { group = [...gg.querySelectorAll('[data-view]')]; i = Math.max(0, group.findIndex(x => x.dataset.src === ph.dataset.src)); } }
+  const urls = await Promise.all(group.map(x => x.dataset.src || imgURL(x.dataset.view)));
+  const tr = $('#vtrack'); tr.innerHTML = urls.map(u => `<div class="vslide">${u ? `<img src="${esc(u)}" alt="" referrerpolicy="no-referrer">` : ''}</div>`).join('');
+  $('#viewer').hidden = false; tr.scrollLeft = i * tr.clientWidth; vCount();
+});
+function vCount() { const tr = $('#vtrack'), n = tr.children.length; $('#vcount').textContent = n > 1 ? `${Math.round(tr.scrollLeft / tr.clientWidth) + 1} / ${n}` : ''; }
+$('#vtrack').addEventListener('scroll', vCount, { passive: true });
+$('#viewer').addEventListener('click', e => { if (e.target.closest('img') && !e.target.closest('[data-vclose]')) return; $('#viewer').hidden = true; });
 
 /* ============ ficha del sitio (en la hoja inferior) ============ */
 const gal = (ids, kind, sm) => `<div class="gal${sm ? ' sm' : ''}">${ids.map(id => `<button class="ph" data-img="${id}" data-view="${id}" aria-label="Ver foto"><span class="rm" data-rm="${kind}" data-img-id="${id}" role="button" aria-label="Quitar">✕</span></button>`).join('')}<label class="addph">${ico.save.replace('viewBox', 'style="transform:rotate(180deg)" viewBox')}<br>Añadir<input type="file" accept="image/*" multiple data-up="${kind}"></label></div>`;
 const starsHtml = (n, attr = 'data-rate') => `<div class="stars">${[1, 2, 3, 4, 5].map(i => `<button class="${i <= n ? 'on' : ''}" ${attr}="${i}" aria-label="${i} estrellas">${ico.star}</button>`).join('')}</div>`;
-let gPhotoCache = new Map();
+const gGal = uris => `<div class="gal gph">${uris.map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>`;
+const nameDot = p => `<span class="ndot" style="background:${COL[p.estado]}" title="${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}"></span>${p.fav ? ico.heart.replace('<svg', '<svg class="nheart"') : ''}`;
 function openDetail(id, back) {
   const p = byId(id); if (!p) return;
   const same = UI.view === 'place' && UI.pid === id;
@@ -994,8 +1157,10 @@ function openDetail(id, back) {
   const open = isOpenNow(p.g?.periods);
   const ig = igHandle(p.ig);
   const spent = p.visits.reduce((s, v) => s + (+v.total || 0), 0);
-  const heroImg = p.photos[0] ? `data-img="${p.photos[0]}"` : gPhotoCache.get(id) ? `style="background-image:url('${esc(gPhotoCache.get(id))}')"` : '';
-  bsShow(headRow(esc(p.name), `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button>`), `<div data-pid="${p.id}">
+  const gd = p.g?.placeId ? gCache.get(p.g.placeId) : null, gph = gd?.photoUris || [];
+  const heroImg = p.photos[0] ? `data-img="${p.photos[0]}" data-view="${p.photos[0]}"` : gph[0] ? `style="background-image:url('${esc(gph[0])}')" data-view="g" data-src="${esc(gph[0])}"` : '';
+  const c = { name: p.name, address: p.address, lat: p.lat, lng: p.lng, web: p.web, phone: p.phone, ig: p.ig, city: p.city, barrio: p.barrio, g: p.g, gd };
+  bsShow(headRow(`${nameDot(p)}${esc(p.name)}`, `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn on" data-act="unsave" aria-label="Guardado">${ico.bmOn}</button>`), `<div data-pid="${p.id}">
   <div class="pad dh" style="padding-top:2px;padding-bottom:12px">
     <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${[...p.tipos, ...p.momentos, ...p.planes].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
   </div>
@@ -1004,16 +1169,12 @@ function openDetail(id, back) {
     <div class="row"><div class="seg" style="flex:1"><button class="${p.estado === 'quiero' ? 'on q' : ''}" data-estado="quiero">Quiero ir</button><button class="${p.estado === 'ido' ? 'on d' : ''}" data-estado="ido">He ido</button></div>
       <button class="favbtn${p.fav ? ' on' : ''}" data-act="fav" aria-label="Favorito">${ico.heart}</button></div>
     <div class="row" style="justify-content:space-between"><span class="muted">Mi valoración</span>${starsHtml(p.rating)}</div>
-    <div class="links">
-      <a class="lnk g" href="${esc(gmapsLink(p))}" target="_blank" rel="noopener">${ico.g}<span>Google Maps<small>Ver ficha y cómo llegar</small></span></a>
-      ${ig ? `<a class="lnk ig" href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">${ico.ig}<span>Instagram<small>@${esc(ig)}</small></span></a>` : `<a class="lnk ig" href="${esc(igSearch(p))}" target="_blank" rel="noopener">${ico.ig}<span>Buscar Instagram<small>Luego pega el @ en Editar</small></span></a>`}
-      ${p.web ? `<a class="lnk" href="${esc(p.web)}" target="_blank" rel="noopener">${ico.web}<span>Web<small>${esc(p.web.replace(/^https?:\/\/(www\.)?/, '').slice(0, 24))}</small></span></a>` : ''}
-      ${p.phone ? `<a class="lnk" href="tel:${esc(p.phone.replace(/\s/g, ''))}">${ico.phone}<span>Llamar<small>${esc(p.phone)}</small></span></a>` : ''}
-    </div>
+    ${actionsHtml(c)}
     ${p.g ? `<div class="item"><div class="ginfo">${p.g.rating ? `<span class="gr">★ ${String(p.g.rating).replace('.', ',')}</span><span class="muted">${p.g.count} reseñas en Google</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>
       ${p.g.hours?.length ? `<details><summary>Horario</summary><ul>${p.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}
       ${gReady() ? `<button class="mini" data-act="grefresh">Actualizar datos de Google</button>` : ''}</div>` : gReady() ? `<button class="btn ghost" data-act="glink">${ico.g} Vincular con Google Maps</button>` : ''}
   </div>
+  ${gph.length > (p.photos[0] ? 0 : 1) ? `<div class="sec"><div class="sec-h"><h3>Fotos de Google</h3></div>${gGal(gph)}</div>` : ''}
   <div class="sec"><div class="sec-h"><h3>Mis fotos</h3></div>${gal(p.photos, 'photos')}</div>
   <div class="sec"><div class="sec-h"><h3>Visitas y tickets</h3><button class="add-s" data-act="visit">+ Visita</button></div>
     ${p.visits.length ? `<p class="muted" style="margin:-4px 0 10px">${p.visits.length} ${p.visits.length === 1 ? 'visita' : 'visitas'}${spent ? ' · ' + eur(spent) + ' en total' : ''}</p>` : '<p class="muted">Guarda cada visita con la foto del ticket para recordar los precios de ese día.</p>'}
@@ -1030,7 +1191,8 @@ function openDetail(id, back) {
   </div>
   <div class="sec" style="padding-bottom:24px"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
-  if (p.g?.placeId && gReady() && !p.photos[0] && !gPhotoCache.has(id)) gDetails(p.g.placeId).then(d => { if (d.photoUris[0]) { gPhotoCache.set(id, d.photoUris[0]); if (UI.view === 'place' && UI.pid === id && !$('.bs-hero', bs)) openDetail(id); } }).catch(() => {});
+  checkBooking(p.web);
+  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
 bs.addEventListener('click', async e => {
@@ -1041,12 +1203,14 @@ bs.addEventListener('click', async e => {
   if (t.dataset.delc) { p.comments = p.comments.filter(c => c.id !== t.dataset.delc); save(); openDetail(p.id); return; }
   const a = t.dataset.act;
   if (a === 'fav') { p.fav = !p.fav; save(); renderAll(); openDetail(p.id); }
+  else if (a === 'share') shareCtx();
+  else if (a === 'unsave') { if (await ask(`¿Quitar «${p.name}» de tus guardados?`, 'Quitar')) { allImgs(p).forEach(delImg); S.places = S.places.filter(x => x !== p); save(); UI.back = null; selId = null; bsClose(); renderAll(); toast('Quitado de guardados'); } }
   else if (a === 'edit') openForm(p.id);
   else if (a === 'comment') { const v = $('#newc').value.trim(); if (!v) return; p.comments.push({ id: uid(), text: v, date: today() }); save(); openDetail(p.id); }
   else if (a === 'visit') openVisit(p, t.dataset.vid);
   else if (a === 'rec') openRec(p, t.dataset.rid);
   else if (a === 'del') { if (await ask(`¿Borrar «${p.name}»?`)) { allImgs(p).forEach(delImg); S.places = S.places.filter(x => x !== p); save(); UI.back = null; selId = null; bsClose(); renderAll(); toast('Sitio borrado'); } }
-  else if (a === 'grefresh' || a === 'glink') {
+  else if (a === 'grefresh' || a === 'glink') { if (p.g?.placeId) gCache.delete(p.g.placeId);
     try { let gid = p.g?.placeId; if (!gid) { const r = await gSearch(`${p.name} ${p.address}`); if (!r[0]) return toast('No lo encuentro en Google'); gid = r[0].gid; }
       const d = await gDetails(gid); applyG(p, d, a === 'glink'); save(); renderAll(); openDetail(p.id); toast('Datos de Google actualizados'); } catch (err) { toast('Error con Google: ' + (err.message || err)); }
   }
@@ -1060,7 +1224,6 @@ function applyG(p, d, fillEmpty = true) {
   for (const k of ['address', 'web', 'phone', 'barrio', 'city']) if (d[k] && (!p[k] || k === 'phone' || k === 'web')) p[k] = d[k];
   if (!p.precio && d.precio) p.precio = d.precio;
   if (!p.ig && /instagram\.com\//.test(d.web)) p.ig = igHandle(d.web);
-  if (d.photoUris?.[0]) gPhotoCache.set(p.id, d.photoUris[0]);
 }
 
 /* ============ visitas / tickets ============ */
@@ -1385,7 +1548,9 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   if (S.places.length && !S.settings.view) M.fit(S.places);
   Loc.start(true, true);
   Cloud.paint();
-  window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', e => { if (/^mapetito:/.test(e.url)) Cloud.finishOAuth(e.url); });
+  window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', e => { const m = e.url.match(/^mapetito:\/\/sitio\?d=([^&#]+)/) || e.url.match(/[?&]sitio=([^&#]+)/); if (m) return openShared(decodeURIComponent(m[1])); if (/^mapetito:/.test(e.url)) Cloud.finishOAuth(e.url); });
+  const shared = new URLSearchParams(location.search).get('sitio');
+  if (shared) { history.replaceState(null, '', location.pathname); setTimeout(() => { openShared(shared); sharedBanner(shared); }, gReady() ? 0 : 600); }
   if (Cloud.ready && /[?&]code=|error_description=/.test(location.search + location.hash)) { const u = location.href; history.replaceState(null, '', location.pathname); await Cloud.finishOAuth(u); }
   else if (Cloud.on) Cloud.sync().then(() => { if (Cloud.on && !S.profile.name) askName(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Cloud.queue(300); });
