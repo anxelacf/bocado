@@ -1254,12 +1254,14 @@ $('#sugg').addEventListener('click', e => {
   if (b.dataset.hx) { HIST.splice(+b.dataset.hx, 1); localStorage.setItem(HK, JSON.stringify(HIST)); return renderSugg(); }
   if (b.dataset.h) { const h = HIST[+b.dataset.h]; if (!h) return;
     if (h.t === 'q') { qEl.value = h.q; histAdd({ t: 'q', q: h.q }); UI.sres = null; renderSugg(); return extSearch(); }
-    histAdd(Object.assign({}, h)); qEl.blur(); $('#sugg').hidden = true; setTab('explore');
+    histAdd(Object.assign({}, h)); qEl.value = ''; $('#qClear').hidden = true; UI.sres = null; qEl.blur(); $('#sugg').hidden = true; setTab('explore');
     if (h.t === 'p') return openDetail(h.id, backFor());
     if (h.gid && gReady()) return previewG(h.gid, backFor());
     return showExt({ source: 'osm', type: '', name: h.name, address: h.address, lat: h.lat, lng: h.lng }, backFor()); }
   if (b.dataset.sgo !== undefined) return extSearch();
   const q = qEl.value.trim(); qEl.blur(); $('#sugg').hidden = true; setTab('explore');
+  /* al abrir un sitio de la búsqueda, el buscador se vacía solo */
+  if (b.dataset.sp || b.dataset.sr) { qEl.value = ''; $('#qClear').hidden = true; }
   if (b.dataset.sp) { histAdd({ t: 'p', id: b.dataset.sp }); openDetail(b.dataset.sp, backFor()); }
   else if (b.dataset.sr) { const r = UI.sres[+b.dataset.sr]; histAdd({ t: r.gid ? 'g' : 'o', gid: r.gid || '', name: r.name, address: r.address || '', lat: r.lat, lng: r.lng }); r.gid ? previewG(r.gid, backFor()) : showExt(Object.assign({ source: 'osm', type: '' }, r), backFor()); }
   else if (b.dataset.sadd !== undefined) openForm(null, { name: q });
