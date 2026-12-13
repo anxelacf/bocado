@@ -89,7 +89,7 @@ const MOM_OLD = { Comida: 'Comer / cenar', Cena: 'Comer / cenar' }, EXT_OLD = { 
 function fixPlace(p) {
   if (p.momentos?.some(m => MOM_OLD[m])) p.momentos = [...new Set(p.momentos.map(m => MOM_OLD[m] || m))];
   if (p.extras?.some(m => EXT_OLD[m])) p.extras = [...new Set(p.extras.map(m => EXT_OLD[m] || m))];
-  return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
+  return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', locales: [], tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
 
@@ -327,7 +327,7 @@ function sunQueue() {
 }
 
 /* ============ filtros ============ */
-const F = { q: '', estado: '', fav: false, zona: new Set(), tipo: new Set(), momento: new Set(), plan: new Set(), precio: new Set(), rate: new Set(), extras: new Set(), lista: new Set(), terr: false, sol: false, when: null, open: false };
+const F = { q: '', estado: '', fav: false, zona: new Set(), local: new Set(), tipo: new Set(), momento: new Set(), plan: new Set(), precio: new Set(), rate: new Set(), extras: new Set(), lista: new Set(), terr: false, sol: false, when: null, open: false };
 /* zona (distrito o barrio de Madrid, ver madrid.js) */
 /* F.zona guarda claves «Distrito|» (todo el distrito) o «Distrito|Barrio» */
 const zKey = (d, b = '') => d + '|' + b;
@@ -373,7 +373,7 @@ function filtered() {
     if (zr && (p.lat == null || !zr.some(r => inRing(p.lat, p.lng, r)))) return false;
     if (F.estado && p.estado !== F.estado) return false;
     if (F.fav && !p.fav) return false;
-    if (!any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.plan, p.planes) || !any(F.lista, p.listas)) return false;
+    if (!any(F.local, p.locales || []) || !any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.plan, p.planes) || !any(F.lista, p.listas)) return false;
     if (F.precio.size && !F.precio.has(p.precio)) return false;
     if (F.rate.size && !F.rate.has(p.estado === 'ido' ? p.rating : 0)) return false;
     if (F.extras.size && ![...F.extras].every(x => p.extras.includes(x))) return false;
@@ -384,7 +384,7 @@ function filtered() {
     return true;
   }).sort((a, b) => (b.fav - a.fav) || (b.created - a.created));
 }
-const nFilters = () => (F.zona.size ? 1 : 0) + F.tipo.size + F.momento.size + F.plan.size + F.precio.size + F.rate.size + F.extras.size + (F.terr ? 1 : 0) + (F.terr && F.sol ? 1 : 0);
+const nFilters = () => (F.zona.size ? 1 : 0) + F.local.size + F.tipo.size + F.momento.size + F.plan.size + F.precio.size + F.rate.size + F.extras.size + (F.terr ? 1 : 0) + (F.terr && F.sol ? 1 : 0);
 const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 const allTipos = () => uniq([...TIPOS, ...S.places.flatMap(p => p.tipos)]);
 
@@ -428,6 +428,7 @@ function renderFilters() {
       <p class="sunnote">Elige uno o varios: se marcan en el mapa y solo verás los sitios que caen dentro.</p></div>`,
     `<div class="fgroup"><h4>Al aire libre</h4><div class="checks">${tog('terr', 'Terraza')}${F.terr ? tog('sol', '☀︎ Al sol') : ''}</div>
       ${F.terr && F.sol ? `<div class="sunbox"><label class="when"><span>A esta hora</span><input type="datetime-local" id="fwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button class="mini" data-now>Ahora</button>' : ''}</label><p class="sunnote">${sunNote()}</p></div>` : ''}</div>`,
+    chipGroup('Tipo de local', 'local', LOCALES),
     chipGroup('Tipo de plan', 'plan', uniq([...PLANES, ...used('planes')]).sort((a, b) => (PLANES.indexOf(a) + 1 || 99) - (PLANES.indexOf(b) + 1 || 99))),
     chipGroup('Momento', 'momento', MOMENTOS),
     chipGroup('Mi valoración', 'rate', [5, 4, 3, 2, 1], n => '★'.repeat(n)),
@@ -681,10 +682,14 @@ function gTipos(p) {
   if (!out.length) { const m = String(p.primaryTypeDisplayName || '').match(/^Restaurante (.+)$/i); if (m && !/^(familiar|de comida rápida|vegetariano|vegano|de tapas|de brunch|de desayunos)$/i.test(m[1])) out.push(m[1][0].toUpperCase() + m[1].slice(1)); }
   return out;
 }
+const GLOCAL = { restaurant: 'Restaurante', bar: 'Bar', pub: 'Bar', wine_bar: 'Bar de copas', cocktail_bar: 'Bar de copas', lounge_bar: 'Bar de copas', night_club: 'Discoteca', cafe: 'Cafetería', coffee_shop: 'Cafetería', tea_house: 'Cafetería', breakfast_restaurant: 'Desayunos', brunch_restaurant: 'Desayunos', bakery: 'Pastelería', pastry_shop: 'Pastelería', confectionery: 'Pastelería', dessert_shop: 'Pastelería', ice_cream_shop: 'Heladería' };
+function gLocales(p) { const ts = [p.primaryType, ...(p.types || [])], out = [];
+  for (const t of ts) { const v = GLOCAL[t] || (/_restaurant$/.test(t || '') ? 'Restaurante' : ''); if (v && !out.includes(v)) out.push(v); }
+  return out.slice(0, 2); }
 function gTags(p) {
   const on = k => p[k] === true, ac = p.accessibilityOptions || {}, pk = p.parkingOptions || {}, o = (obj, ...ks) => ks.some(k => obj[k] === true);
   return {
-    tipos: gTipos(p),
+    tipos: gTipos(p), locales: gLocales(p),
     extras: [on('hasOutdoorSeating') && 'Terraza', on('isReservable') && 'Admite reservas', on('allowsDogs') && 'Pet friendly', on('isGoodForGroups') && 'Para grupos',
       on('servesVegetarianFood') && 'Vegetariano', on('isGoodForWatchingSports') && 'Para ver deportes',
       o(ac, 'hasWheelchairAccessibleEntrance', 'wheelchairAccessibleEntrance', 'hasWheelchairAccessibleSeating', 'wheelchairAccessibleSeating') && 'Accesible',
@@ -745,6 +750,7 @@ const CATS = [
   { k: 'dulce', label: 'Pastelerías', one: 'Pastelería', g: { q: 'pastelerías', t: 'bakery' }, osm: ['nwr["shop"~"^(bakery|pastry|confectionery)$"]'] },
   { k: 'helado', label: 'Heladerías', one: 'Heladería', g: { q: 'heladerías', t: 'ice_cream_shop' }, osm: ['nwr["amenity"="ice_cream"]'] },
 ].map(c => Object.assign(c, { ico: CICO[c.k] }));
+const LOCALES = CATS.map(c => c.one);
 const CUIS = { spanish: 'Española', italian: 'Italiana', pizza: 'Pizza', burger: 'Hamburguesas', japanese: 'Japonesa', sushi: 'Japonesa', chinese: 'China', asian: 'Asiática', mexican: 'Mexicana', peruvian: 'Peruana', indian: 'India', seafood: 'Marisco', regional: 'Regional', kebab: 'Kebab', steak_house: 'Carne', barbecue: 'Brasa', mediterranean: 'Mediterránea' };
 async function osmCat(c) {
   const [w, n, e, s] = M.bounds(); const bb = `${s},${w},${n},${e}`;
@@ -1122,7 +1128,8 @@ bs.addEventListener('click', e => {
   if (e.target.closest('[data-ext="share"]')) return shareCtx();
   if (!e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
   let pre;
-  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { tipos: d.tags.tipos, extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
+  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { locales: d.tags.locales || [], gLoc: 1, tipos: d.tags.tipos, extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
+  if (!pre.locales?.length && UI.res?.cat) pre.locales = [UI.res.cat.one];
   else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || '') };
   openForm(null, pre);
 });
@@ -1277,7 +1284,7 @@ const sheet = $('#sheet'), dlg = $('#dlg');
 $('#sheetBody').addEventListener('click', e => {
   if (!$('#filters')) return; const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'fapply') return closeSheet();
-  if (b.id === 'fclear') { for (const k of ['tipo', 'momento', 'plan', 'precio', 'rate', 'extras']) F[k].clear(); F.terr = F.sol = false; F.when = null; F.zona.clear(); ZUI.q = ''; zonaChanged(false); }
+  if (b.id === 'fclear') { for (const k of ['local', 'tipo', 'momento', 'plan', 'precio', 'rate', 'extras']) F[k].clear(); F.terr = F.sol = false; F.when = null; F.zona.clear(); ZUI.q = ''; zonaChanged(false); }
   else if (b.dataset.zd) { const d = b.dataset.zd; ZUI.open.has(d) ? ZUI.open.delete(d) : ZUI.open.add(d); renderZonaList(); return; }
   else if (b.dataset.zk) { toggleZona(b.dataset.zk); renderZonaList(); renderQuick(); renderList(); M.setMarkers(filtered()); const n = nFilters(), k = filtered().length; $('#fcount').hidden = !n; $('#fcount').textContent = n; $('#fapply').textContent = k ? `Ver ${k} ${k === 1 ? 'sitio' : 'sitios'}` : 'Ningún sitio'; $('#fclear').disabled = !n; return; }
   else if (b.dataset.tog) { const k = b.dataset.tog; F[k] = !F[k]; if (!F.terr) F.sol = false; }
@@ -1362,7 +1369,8 @@ function openDetail(id, back) {
   if (!same) M.fly(p);
   checkBooking(p.web); fillIg(p);
   if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
-    if (!p.web && d.web) { p.web = d.web; if (!p.ig && /instagram\.com\//.test(d.web)) p.ig = igHandle(d.web); save(); fillIg(p); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
+    if (!p.web && d.web) { p.web = d.web; if (!p.ig && /instagram\.com\//.test(d.web)) p.ig = igHandle(d.web); save(); fillIg(p); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); }
+    if (!p.gLoc && d.tags) { if (!p.locales?.length) p.locales = d.tags.locales || []; p.gLoc = 1; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
 bs.addEventListener('click', async e => {
@@ -1464,7 +1472,7 @@ function openForm(id, preset) {
   D = JSON.parse(JSON.stringify(base)); D._new = !id; D._gphoto = null; D._results = null;
   drawForm();
 }
-const TAG_BASE = { planes: PLANES, momentos: MOMENTOS, tipos: TIPOS, extras: EXTRAS, listas: [] };
+const TAG_BASE = { locales: [], planes: PLANES, momentos: MOMENTOS, tipos: TIPOS, extras: EXTRAS, listas: [] };
 function tagPick(key, values, custom) {
   const own = v => custom && !TAG_BASE[key].includes(v);
   return `<div class="chips">${values.map(v => `<button type="button" class="chip${D[key].includes(v) ? ' on' : ''}${own(v) ? ' own' : ''}" data-tg="${key}" data-v="${esc(v)}">${esc(v)}${own(v) ? `<span class="tgdel" data-tgdel="${key}" data-v="${esc(v)}" role="button" aria-label="Borrar ${esc(v)}">✕</span>` : ''}</button>`).join('')}</div>${custom ? `<div class="addchip"><input class="inp" data-newtag="${key}" placeholder="${custom}"><button type="button" class="btn" data-addtag="${key}" style="min-height:40px">Añadir</button></div>` : ''}`;
@@ -1485,6 +1493,7 @@ function drawForm() {
     <div class="fl"><span class="lbl">Estado</span><div class="row"><div class="seg" style="flex:1"><button type="button" class="${D.estado === 'quiero' ? 'on q' : ''}" data-st="quiero">Quiero ir</button><button type="button" class="${D.estado === 'ido' ? 'on d' : ''}" data-st="ido">He ido</button></div><button type="button" class="favbtn${D.fav ? ' on' : ''}" data-act="fav" aria-label="Favorito">${ico.heart}</button></div></div>
     <div class="two"><div class="fl"><span class="lbl">Mi valoración</span>${starsHtml(D.rating, 'data-frate')}</div>
     <div class="fl"><span class="lbl">Precio</span><div class="seg">${[1, 2, 3, 4].map(n => `<button type="button" class="${D.precio === n ? 'on' : ''}" data-pr="${n}">${'€'.repeat(n)}</button>`).join('')}</div></div></div>
+    <div class="fl"><span class="lbl">Tipo de local</span>${tagPick('locales', LOCALES)}</div>
     <div class="fl"><span class="lbl">Tipo de plan</span>${tagPick('planes', uniq([...PLANES, ...D.planes]), 'Otro plan…')}</div>
     <div class="fl"><span class="lbl">Momento</span>${tagPick('momentos', MOMENTOS)}</div>
     <div class="fl"><span class="lbl">Tipo de comida</span>${tagPick('tipos', uniq([...allTipos(), ...D.tipos]), 'Otro tipo…')}</div>
