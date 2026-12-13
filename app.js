@@ -1495,7 +1495,7 @@ function drawForm() {
   const locOk = D.lat != null, keep = !!$('#pform'), fixed = !!D.g?.placeId;
   openSheet(`<form class="pad form" id="pform">
     <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><h2>${D._new ? 'Nuevo sitio' : 'Editar sitio'}</h2>${fixed ? `<p class="muted fsub">${esc(D.name)}${D.address ? ' · ' + esc(D.address) : ''}</p>` : ''}</div><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
-    ${D._new ? `<div class="fl"><label for="fs">Busca el local ${g ? 'en Google Maps' : 'por nombre o dirección'}</label>
+    ${D._new && !fixed ? `<div class="fl"><label for="fs">Busca el local ${g ? 'en Google Maps' : 'por nombre o dirección'}</label>
       <div class="row" style="flex-wrap:nowrap"><input class="inp" id="fs" placeholder="Ej. Casa Dani Madrid" enterkeyhint="search"><button type="button" class="btn dark" data-act="search" aria-label="Buscar">${ico.search}</button></div>
       <div class="results" id="fres">${D._results ? (D._results.length ? D._results.map((r, i) => `<button type="button" class="res" data-ri="${i}"><b>${esc(r.name)}</b><span>${esc(r.address)}</span></button>`).join('') : '<p class="muted">Sin resultados. Prueba con nombre + ciudad, o márcalo en el mapa.</p>') : ''}</div></div>` : ''}
     ${fixed ? '' : `<div class="locbox${locOk ? ' ok' : ''}">${ico.g}<span style="flex:1">${locOk ? 'Ubicación guardada' + (D.g?.placeId ? ' y vinculada a Google Maps' : '') : 'Sin ubicación todavía'}</span><button type="button" class="btn" style="min-height:38px;padding:0 12px;background:var(--bg)" data-act="pick">${locOk ? 'Mover' : 'Marcar en el mapa'}</button></div>
@@ -1515,7 +1515,6 @@ function drawForm() {
     <div class="fl"><label for="fi">Instagram del local</label><input class="inp" id="fi" value="${esc(D.ig ? '@' + igHandle(D.ig) : '')}" placeholder="@local o enlace" autocapitalize="off">
       <p class="muted" style="margin:6px 0 0">Si no se ha encontrado el perfil automáticamente, puedes <a href="${esc(D.name ? igSearch(D) : 'https://www.instagram.com/')}" target="_blank" rel="noopener" style="color:var(--tom)">buscarlo en Instagram</a> y pegarlo aquí.</p></div>
     ${fixed ? '' : `<div class="two"><div class="fl"><label for="fw">Web</label><input class="inp" id="fw" value="${esc(D.web)}" inputmode="url"></div><div class="fl"><label for="fp">Teléfono</label><input class="inp" id="fp" value="${esc(D.phone)}" inputmode="tel"></div></div>`}
-    ${D._new ? `<div class="fl"><span class="lbl">Fotos</span>${gal(D.photos, 'photos')}</div>` : ''}
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div>
   </form>`, keep);
   const f = $('#pform');
