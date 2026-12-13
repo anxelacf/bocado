@@ -1545,6 +1545,121 @@ function openGoogle() {
 /* ============ perfil ============ */
 const CAM = '<svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>';
 const CHEV = '<svg viewBox="0 0 24 24" class="chev"><path d="m9.4 6 6 6-6 6L8 16.6l4.6-4.6L8 7.4z"/></svg>';
+/* ============ importar sitios guardados de Google Maps (Google Takeout) ============ */
+/* dentro de la M-30 ≈ la «almendra central» (7 distritos) más Argüelles y Ciudad Universitaria */
+const M30_RINGS = (() => { const out = [], D = ['Centro', 'Arganzuela', 'Retiro', 'Salamanca', 'Chamartín', 'Tetuán', 'Chamberí'];
+  for (const d of MADRID) { if (D.includes(d.n)) out.push(...d.p); else for (const b of d.b) if (b.n === 'Argüelles' || b.n === 'Ciudad Universitaria') out.push(...b.p); } return out; })();
+const inM30 = (lat, lng) => lat != null && M30_RINGS.some(r => inRing(lat, lng, r));
+/* lector de .zip mínimo (el navegador descomprime con DecompressionStream) */
+async function unzip(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), out = [];
+  let e = buf.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('No es un .zip válido');
+  let n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true);
+  const dec = new TextDecoder();
+  for (let i = 0; i < n; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = dec.decode(buf.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
+    if (!/\.(json|csv)$/i.test(name)) continue;
+    const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), data = buf.subarray(start, start + csize);
+    let bytes = data;
+    if (method === 8) bytes = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) continue;
+    out.push({ name, text: dec.decode(bytes) });
+  }
+  return out;
+}
+function parseCSV(t) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(Boolean));
+}
+const coordsFromUrl = u => { const m = String(u || '').match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || String(u || '').match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(u || '').match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : null; };
+/* saca los sitios de los archivos de Takeout: «Sitios guardados.json» (destacados) y las listas .csv de «Guardado» */
+function takeoutItems(files) {
+  const items = [];
+  for (const { name, text } of files) {
+    const base = name.split('/').pop().replace(/\.(json|csv)$/i, '');
+    if (/\.json$/i.test(name)) { let js; try { js = JSON.parse(text); } catch (e) { continue; }
+      if (js?.type !== 'FeatureCollection') continue;
+      for (const ft of js.features || []) { const pr = ft.properties || {}, loc = pr.location || pr.Location || {}, c = ft.geometry?.coordinates || [];
+        const nm = loc.name || loc['Business Name'] || pr.Title || pr.name; if (!nm) continue;
+        let lat = +c[1], lng = +c[0]; if (!lat && !lng) { const u = coordsFromUrl(pr.google_maps_url); lat = u?.lat ?? null; lng = u?.lng ?? null; }
+        items.push({ name: nm, address: loc.address || loc.Address || '', lat: lat || null, lng: lng || null, url: pr.google_maps_url || '', note: pr.Comment || '', list: 'Destacados', star: true }); } }
+    else { const rows = parseCSV(text); if (rows.length < 2) continue; const h = rows[0].map(x => norm(x));
+      const ti = h.findIndex(x => /^(title|titulo|nombre)$/.test(x)), ui = h.findIndex(x => /^url$/.test(x)), ni = h.findIndex(x => /^(note|nota)$/.test(x)), ci = h.findIndex(x => /^(comment|comentario)$/.test(x));
+      if (ti < 0 || ui < 0) continue;
+      for (const r of rows.slice(1)) { const nm = (r[ti] || '').trim(); if (!nm) continue; const u = coordsFromUrl(r[ui]);
+        items.push({ name: nm, address: '', lat: u?.lat ?? null, lng: u?.lng ?? null, url: r[ui] || '', note: [r[ni], r[ci]].filter(Boolean).join(' · '), list: base }); } }
+  }
+  const seen = new Set(); return items.filter(it => { const k = norm(it.name) + '|' + (it.url.match(/0x[0-9a-f]+:0x[0-9a-f]+|cid=\d+/i)?.[0] || ''); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* busca dónde está un sitio que viene sin coordenadas */
+async function locate(it) {
+  try {
+    if (gReady()) { const r = await gSearch(`${it.name} Madrid`); if (r[0]) return { lat: r[0].lat, lng: r[0].lng, gid: r[0].gid, address: r[0].address }; return null; }
+    await sleep(1100); const r = await osmSearch(`${it.name}, Madrid`); return r[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
+  } catch (e) { return null; }
+}
+const IMP = { files: [], items: [], running: false, stop: false };
+function openImport() {
+  $('#dlgBody').onclick = null;
+  openDlg(`<div class="pad form imp"><div class="row" style="justify-content:space-between"><h2>Importar de Google Maps</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
+    <ol class="imp-steps"><li>Entra en <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>, pulsa «Anular selección» y marca solo <b>Guardado</b> y <b>Maps (tus sitios)</b>.</li>
+      <li>Crea la exportación y descarga el archivo .zip que te llega por correo.</li><li>Elige aquí ese .zip (o sus archivos .csv y .json).</li></ol>
+    <label class="btn pri imp-pick">Elegir archivo<input type="file" id="impf" accept=".zip,.json,.csv,application/zip,application/json,text/csv" multiple hidden></label>
+    <div id="impBox"></div></div>`);
+  $('#impf').onchange = async e => {
+    const fs = [...e.target.files]; if (!fs.length) return; $('#impBox').innerHTML = '<p class="muted">Leyendo…</p>';
+    try { const all = []; for (const f of fs) { if (/\.zip$/i.test(f.name) || f.type.includes('zip')) all.push(...await unzip(f)); else all.push({ name: f.name, text: await f.text() }); }
+      IMP.items = takeoutItems(all); } catch (err) { $('#impBox').innerHTML = `<p class="muted">No he podido leer el archivo: ${esc(err.message || err)}</p>`; return; }
+    renderImport();
+  };
+}
+function renderImport() {
+  const it = IMP.items, have = it.filter(x => S.places.some(p => norm(p.name) === norm(x.name) && (x.lat == null || p.lat == null || near(p, x, 150)))).length;
+  const withC = it.filter(x => x.lat != null), inside = withC.filter(x => inM30(x.lat, x.lng)).length, noC = it.length - withC.length;
+  const lists = [...new Set(it.map(x => x.list))];
+  if (!it.length) { $('#impBox').innerHTML = '<p class="muted">No encuentro sitios guardados en ese archivo. Asegúrate de exportar «Guardado» y «Maps (tus sitios)».</p>'; return; }
+  $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'} (${lists.map(esc).join(', ')}).
+      ${withC.length ? `<br>${inside} de los ${withC.length} con ubicación están dentro de la M-30.` : ''}${noC ? `<br>${noC} vienen sin ubicación: los busco uno a uno al importar.` : ''}${have ? `<br>${have} ya los tienes y no se repiten.` : ''}</div>
+    <button class="check on" id="impM30"><i></i>Solo dentro de la M-30</button>
+    <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
+    <button class="btn pri" id="impGo">Importar</button><div id="impProg"></div>`;
+  $('#impM30').onclick = e => e.currentTarget.classList.toggle('on');
+  $('#impN').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; $$('#impN button').forEach(x => x.classList.toggle('on', x === b)); };
+  $('#impGo').onclick = () => runImport(+$('#impN .on').dataset.n || Infinity, $('#impM30').classList.contains('on'));
+}
+async function runImport(max, onlyM30) {
+  if (IMP.running) { IMP.stop = true; return; }
+  IMP.running = true; IMP.stop = false; const go = $('#impGo'); go.textContent = 'Parar';
+  const prog = $('#impProg'), BATCH = 5; let added = 0, skipped = 0, outside = 0, notFound = 0, batch = 0, seen = 0;
+  const paint = () => { if (prog.isConnected) prog.innerHTML = `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(added / (isFinite(max) ? max : IMP.items.length) * 100))}%"></i></div><p class="muted">${added} importados · ${seen} revisados de ${IMP.items.length}${outside ? ` · ${outside} fuera de la M-30` : ''}${notFound ? ` · ${notFound} sin encontrar` : ''}${skipped ? ` · ${skipped} ya los tenías` : ''}</p>`; };
+  paint();
+  for (const it of IMP.items) {
+    if (IMP.stop || added >= max) break; seen++;
+    if (S.places.some(p => (it.url && p.gmaps === it.url) || (norm(p.name) === norm(it.name) && (it.lat == null || p.lat == null || near(p, it, 150))))) { skipped++; paint(); continue; }
+    let loc = it.lat != null ? { lat: it.lat, lng: it.lng } : await locate(it);
+    if (!loc) { notFound++; paint(); continue; }
+    if (onlyM30 && !inM30(loc.lat, loc.lng)) { outside++; paint(); continue; }
+    if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
+    const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: 'quiero', fav: !!it.star || /favorit/.test(ln) });
+    if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });
+    if (!/quiero ir|want to go|favorit|destacad|starred/.test(ln) && it.list) { if (!S.lists.includes(it.list)) S.lists.push(it.list); p.listas = [it.list]; }
+    if (gReady()) { try { const gid = loc.gid || (await gSearch(`${it.name} Madrid`))[0]?.gid; if (gid) { const d = await gDetails(gid); applyG(p, d, false); if (d.tags) for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; } } catch (e) {} }
+    S.places.push(p); added++; batch++; paint();
+    if (batch >= BATCH) { batch = 0; save(); renderAll(); await sleep(300); }
+  }
+  save(); renderAll(); IMP.running = false;
+  if (go.isConnected) { go.textContent = 'Importar más'; }
+  toast(added ? `${added} ${added === 1 ? 'sitio importado' : 'sitios importados'}` : 'No se ha importado ningún sitio nuevo');
+}
+
 function openProfile() {
   const P = S.profile, n = S.places.length, ido = S.places.filter(p => p.estado === 'ido').length, fav = S.places.filter(p => p.fav).length;
   const ini = (P.name || Cloud.sess.email || '?').trim().charAt(0).toUpperCase();
@@ -1556,6 +1671,7 @@ function openProfile() {
     <div class="menu pmenu">
       <button data-pm="lists">${ico.list}<span>Mis listas</span>${CHEV}</button>
       <button data-pm="recs">${ico.people}<span>Quién acierta más</span>${CHEV}</button>
+      <button data-pm="import">${ico.g}<span>Importar sitios guardados en Google Maps</span>${CHEV}</button>
     </div>
     <button class="btn ghost pout" id="aout">Cerrar sesión</button>
     <button type="button" class="linkdel" id="adel">Borrar cuenta</button>
@@ -1570,7 +1686,7 @@ function openProfile() {
     const old = S.profile.avatar; S.profile.avatar = id; save(); if (old) delImg(old);
     Cloud.paint(); openProfile(); };
   $('#dlgBody').onclick = e => { const m = e.target.closest('[data-pm]')?.dataset.pm; if (!m) return; $('#dlgBody').onclick = null;
-    ({ lists: openLists, recs: openRanking })[m](); };
+    ({ lists: openLists, recs: openRanking, import: openImport })[m](); };
   $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
   $('#adel').onclick = async () => { closeDlg();
     if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
