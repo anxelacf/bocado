@@ -92,6 +92,8 @@ function fixPlace(p) {
   return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', locales: [], tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
+/* app de iPhone: sin la barra de flechas / OK encima del teclado */
+try { window.Capacitor?.Plugins?.Keyboard?.setAccessoryBarVisible?.({ isVisible: false }); } catch (e) {}
 
 /* ============ cuenta (Supabase) ============ */
 /* Cada sitio lleva «mod» (última edición) y los borrados dejan una marca en S.del,
@@ -1365,7 +1367,7 @@ function openDetail(id, back) {
     ${p.comments.map(c => `<div class="item"><div class="item-h"><span class="muted">${esc(fmtDate(c.date))}</span><button class="mini" data-delc="${c.id}">Borrar</button></div><p>${esc(c.text)}</p></div>`).join('')}
     <div class="cbox"><textarea class="inp" id="newc" rows="2" placeholder="Qué pedir, con quién ir, notas…"></textarea><button class="btn dark" data-act="comment">Guardar</button></div>
   </div>
-  <div class="sec" style="padding-bottom:24px"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
+  <div class="delwrap"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
   checkBooking(p.web); fillIg(p);
   if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
