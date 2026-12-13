@@ -515,3 +515,13 @@ body.dragging .bs{transition:none}
 /* fotos más pequeñas en la ficha */
 .bs .bs-hero{height:120px}
 .gal.gph .ph{width:104px;height:104px}
+/* importar de Google Maps */
+.imp-steps{margin:4px 0 14px;padding-left:20px;display:grid;gap:8px;font-size:14.5px;line-height:1.4}
+.imp-steps a{color:var(--tom);font-weight:600}
+.imp-pick{display:grid;place-items:center;cursor:pointer}
+.imp-sum{background:var(--bg2);border-radius:14px;padding:12px 14px;font-size:14.5px;line-height:1.5;margin:14px 0 10px}
+.imp .check{width:100%;margin-bottom:12px}
+.imp #impGo{width:100%;margin-top:6px}
+.imp-bar{height:8px;border-radius:4px;background:var(--bg2);overflow:hidden;margin-top:14px}
+.imp-bar i{display:block;height:100%;background:var(--tom);transition:width .3s}
+#impProg .muted{font-size:13.5px;margin-top:8px}
