@@ -37,8 +37,8 @@ const COL = { quiero: '#7a2f3d', ido: '#b89b62' };
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
 const MOMENTOS = ['Desayuno', 'Brunch', 'Comer / cenar', 'Merienda'];
 const PLANES = ['Amigos', 'Pareja', 'Ocasión especial', 'Con padres', 'Con niños', 'Trabajo'];
-const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día'];
-const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas']];
+const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día', 'Sobremesa'];
+const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas'], ['Sobremesa', 'Buena sobremesa']];
 const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los datos guardados
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
@@ -311,7 +311,15 @@ function sunQueue() {
 }
 
 /* ============ filtros ============ */
-const F = { q: '', estado: '', fav: false, barrio: new Set(), tipo: new Set(), momento: new Set(), plan: new Set(), precio: new Set(), rate: new Set(), extras: new Set(), lista: new Set(), terr: '', sol: '', when: null, open: false };
+const F = { q: '', estado: '', fav: false, zona: null, tipo: new Set(), momento: new Set(), plan: new Set(), precio: new Set(), rate: new Set(), extras: new Set(), lista: new Set(), terr: false, sol: false, when: null, open: false };
+/* zona (distrito o barrio de Madrid, ver madrid.js) */
+const zonaRings = z => { const d = z && MADRID.find(x => x.n === z.d); if (!d) return null; return z.b ? d.b.find(x => x.n === z.b)?.p || null : d.p; };
+const inRing = (lat, lng, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [yi, xi] = r[i], [yj, xj] = r[j]; if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) c = !c; } return c; };
+const zonaName = z => z ? (z.b || z.d) : '';
+function setZona(z) {
+  F.zona = z; const rings = zonaRings(z); M.setZona(rings);
+  if (rings) M.fitRings(rings);
+}
 const any = (set, arr) => !set.size || arr.some(x => set.has(x));
 function isOpenNow(periods) {
   if (!periods?.length) return null;
@@ -321,26 +329,24 @@ function isOpenNow(periods) {
   return false;
 }
 function filtered() {
-  const q = norm(F.q), wantSun = F.terr === 'si' && F.sol;
+  const q = norm(F.q), wantSun = F.terr && F.sol, zr = zonaRings(F.zona);
   if (wantSun) sunQueue();
   return S.places.filter(p => {
+    if (zr && (p.lat == null || !zr.some(r => inRing(p.lat, p.lng, r)))) return false;
     if (F.estado && p.estado !== F.estado) return false;
     if (F.fav && !p.fav) return false;
-    if (F.barrio.size && !F.barrio.has(p.barrio)) return false;
     if (!any(F.tipo, p.tipos) || !any(F.momento, p.momentos) || !any(F.plan, p.planes) || !any(F.lista, p.listas)) return false;
     if (F.precio.size && !F.precio.has(p.precio)) return false;
     if (F.rate.size && !F.rate.has(p.estado === 'ido' ? p.rating : 0)) return false;
     if (F.extras.size && ![...F.extras].every(x => p.extras.includes(x))) return false;
-    const terr = p.extras.includes('Terraza');
-    if (F.terr === 'si' && !terr) return false;
-    if (F.terr === 'no' && terr) return false;
-    if (wantSun) { const r = SUN.get(sunKey(p)); if (!r || r.err || r.sun !== (F.sol === 'sol')) return false; }
+    if (F.terr && !p.extras.includes('Terraza')) return false;
+    if (wantSun) { const r = SUN.get(sunKey(p)); if (!r || r.err || !r.sun) return false; }
     if (F.open && isOpenNow(p.g?.periods) !== true) return false;
     if (q && !norm([p.name, p.address, p.barrio, p.tipos.join(' '), p.recs.map(r => r.name + ' ' + r.ig).join(' '), p.comments.map(c => c.text).join(' '), p.visits.map(v => v.items).join(' ')].join(' ')).includes(q)) return false;
     return true;
   }).sort((a, b) => (b.fav - a.fav) || (b.created - a.created));
 }
-const nFilters = () => F.barrio.size + F.tipo.size + F.momento.size + F.plan.size + F.precio.size + F.rate.size + F.extras.size + (F.terr ? 1 : 0) + (F.terr === 'si' && F.sol ? 1 : 0);
+const nFilters = () => (F.zona ? 1 : 0) + F.tipo.size + F.momento.size + F.plan.size + F.precio.size + F.rate.size + F.extras.size + (F.terr ? 1 : 0) + (F.terr && F.sol ? 1 : 0);
 const uniq = arr => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 const allTipos = () => uniq([...TIPOS, ...S.places.flatMap(p => p.tipos)]);
 
@@ -349,6 +355,7 @@ function renderQuick() {
   if (!$('#quick')) return;
   const c = s => S.places.filter(s).length;
   $('#quick').innerHTML = [
+    ...(F.zona ? [`<button class="chip on zona" data-qz>${esc(zonaName(F.zona))} ✕</button>`] : []),
     `<button class="chip${!F.estado && !F.fav ? ' on' : ''}" data-q="">Todos · ${S.places.length}</button>`,
     `<button class="chip q${F.estado === 'quiero' ? ' on' : ''}" data-q="quiero"><span class="dot" style="background:${COL.quiero}"></span>Quiero ir · ${c(p => p.estado === 'quiero')}</button>`,
     `<button class="chip d${F.estado === 'ido' ? ' on' : ''}" data-q="ido"><span class="dot" style="background:${COL.ido}"></span>He ido · ${c(p => p.estado === 'ido')}</button>`,
@@ -375,22 +382,22 @@ function renderFilters() {
   $('#openBtn')?.classList.toggle('on', F.open);
   const el = $('#filters'); if (!el) return;
   const used = k => uniq(S.places.flatMap(p => [].concat(p[k])));
-  const seg = (k, opts) => opts.map(([v, l]) => `<button class="chip${F[k] === v ? ' on' : ''}" data-set="${k}" data-v="${v}">${l}</button>`).join('');
+  const tog = (k, l) => `<button class="check${F[k] ? ' on' : ''}" data-tog="${k}"><i></i>${l}</button>`;
+  const zv = F.zona ? F.zona.d + '|' + (F.zona.b || '') : '';
   el.innerHTML = [
-    chipGroup('Barrio', 'barrio', used('barrio')),
-    `<div class="fgroup"><h4>Terraza</h4><div class="chips">${seg('terr', [['si', 'Con terraza'], ['no', 'Sin terraza']])}</div>
-      ${F.terr === 'si' ? `<div class="sunbox"><h4>¿Al sol?</h4><div class="chips">${seg('sol', [['sol', '☀︎ Al sol'], ['sombra', 'A la sombra']])}</div>
-      ${F.sol ? `<label class="when"><span>A esta hora</span><input type="datetime-local" id="fwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button class="mini" data-now>Ahora</button>' : ''}</label><p class="sunnote">${sunNote()}</p>` : ''}</div>` : ''}</div>`,
+    `<div class="fgroup"><h4>Barrio</h4><label class="zsel${F.zona ? ' on' : ''}"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><select id="fzona"><option value="">Toda Madrid</option>${MADRID.map(d => `<optgroup label="${esc(d.n)}"><option value="${esc(d.n)}|"${zv === d.n + '|' ? ' selected' : ''}>Todo ${esc(d.n)}</option>${d.b.map(b => `<option value="${esc(d.n + '|' + b.n)}"${zv === d.n + '|' + b.n ? ' selected' : ''}>${esc(b.n)}</option>`).join('')}</optgroup>`).join('')}</select><span class="zv">${F.zona ? esc(F.zona.b ? `${F.zona.b} · ${F.zona.d}` : F.zona.d) : 'Toda Madrid'}</span><b>⌄</b></label>
+      <p class="sunnote">Se marca en el mapa y solo verás los sitios que caen dentro.</p></div>`,
+    `<div class="fgroup"><h4>Terraza</h4><div class="checks">${tog('terr', 'Terraza')}${F.terr ? tog('sol', '☀︎ Al sol') : ''}</div>
+      ${F.terr && F.sol ? `<div class="sunbox"><label class="when"><span>A esta hora</span><input type="datetime-local" id="fwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button class="mini" data-now>Ahora</button>' : ''}</label><p class="sunnote">${sunNote()}</p></div>` : ''}</div>`,
     chipGroup('Tipo de plan', 'plan', uniq([...PLANES, ...used('planes')]).sort((a, b) => (PLANES.indexOf(a) + 1 || 99) - (PLANES.indexOf(b) + 1 || 99))),
     chipGroup('Momento', 'momento', MOMENTOS),
-    `<div class="fgroup"><h4>Estado</h4><div class="chips"><button class="chip q${F.estado === 'quiero' ? ' on' : ''}" data-q="quiero">Quiero ir</button><button class="chip d${F.estado === 'ido' ? ' on' : ''}" data-q="ido">He ido</button><button class="chip${F.fav ? ' on' : ''}" data-q="fav">Favoritos</button></div></div>`,
     chipGroup('Mi valoración', 'rate', [5, 4, 3, 2, 1], n => '★'.repeat(n)),
     chipGroup('Precio', 'precio', [1, 2, 3, 4], n => '€'.repeat(n)),
     chipGroup('Tipo de comida', 'tipo', used('tipos')),
     `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`
   ].join('');
   const k = filtered().length; $('#fapply').textContent = k ? `Ver ${k} ${k === 1 ? 'sitio' : 'sitios'}` : 'Ningún sitio';
-  $('#fclear').disabled = !n && !F.estado && !F.fav;
+  $('#fclear').disabled = !n;
 }
 function openFilters() {
   openSheet(`<div class="fsheet"><div class="fs-head"><h2>Filtros</h2><button class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div><div id="filters" class="filters"></div>
@@ -549,6 +556,18 @@ const M = {
     if (this.kind === 'leaflet') this.map.fitBounds(pts.map(p => [p.lat, p.lng]), { paddingTopLeft: [30, top], paddingBottomRight: [30, bot], maxZoom: 17 });
     else { const b = new google.maps.LatLngBounds(); pts.forEach(p => b.extend({ lat: p.lat, lng: p.lng })); this.map.fitBounds(b, { top, bottom: bot, left: 30, right: 30 }); } },
   invalidate() { if (this.kind === 'leaflet') this.map?.invalidateSize(); },
+  setZona(rings) {
+    if (this.zona) { this.kind === 'leaflet' ? this.zona.remove() : this.zona.setMap(null); this.zona = null; }
+    if (!rings || !this.map) return;
+    const c = getComputedStyle(document.documentElement).getPropertyValue('--tom').trim() || '#6b2d36';
+    if (this.kind === 'leaflet') this.zona = L.polygon(rings, { color: c, weight: 3, opacity: .9, fillColor: c, fillOpacity: .08, interactive: false }).addTo(this.map);
+    else this.zona = new google.maps.Polygon({ paths: rings.map(r => r.map(([lat, lng]) => ({ lat, lng }))), strokeColor: c, strokeWeight: 3, strokeOpacity: .9, fillColor: c, fillOpacity: .08, clickable: false, map: this.map });
+  },
+  fitRings(rings) {
+    if (!this.map) return; const pts = rings.flat();
+    const top = $('#topbar').getBoundingClientRect().bottom + 20, bot = areaH() - Math.min(bsY(UI.state), areaH()) + 30;
+    if (this.kind === 'leaflet') this.map.fitBounds(pts, { paddingTopLeft: [24, top], paddingBottomRight: [24, bot], maxZoom: 16 });
+    else { const b = new google.maps.LatLngBounds(); pts.forEach(([lat, lng]) => b.extend({ lat, lng })); this.map.fitBounds(b, { top, bottom: bot, left: 24, right: 24 }); } },
 };
 
 /* ============ geocodificación ============ */
@@ -752,12 +771,13 @@ $('#tabbar').addEventListener('click', e => { const b = e.target.closest('[data-
 function showSaved(state) {
   UI.view = 'saved'; UI.back = null; UI.pid = null; M.clearTemp(); if (selId) { selId = null; M.setMarkers(M.last); }
   bsShow(headRow('Guardados', savedSub()),
-    `<div class="quick" id="quick"></div><div class="tools"><button class="filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button><button class="chip open-now${F.open ? ' on' : ''}" id="openBtn"><span class="dot"></span>Abierto ahora</button></div><div id="list" class="list"></div>`, state);
+    `<div class="quick" id="quick"></div><div class="tools"><button class="chip open-now${F.open ? ' on' : ''}" id="openBtn"><span class="dot"></span>Abierto ahora</button><button class="chip filter-btn" id="filterBtn" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2l-7 7v5l-4 2v-7L3 7z"/></svg><span>Filtros</span><b id="fcount" hidden></b></button></div><div id="list" class="list"></div>`, state);
   renderQuick(); renderFilters(); renderList();
 }
 bsBody.addEventListener('click', e => {
   if (UI.view === 'saved') {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.qz !== undefined) { setZona(null); return renderAll(); }
     if (b.dataset.q !== undefined || b.dataset.ql) {
       if (b.dataset.ql) F.lista.delete(b.dataset.ql);
       else if (b.dataset.q === 'fav') F.fav = !F.fav; else if (b.dataset.q) F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; else { F.estado = ''; F.fav = false; F.lista.clear(); }
@@ -937,15 +957,17 @@ const sheet = $('#sheet'), dlg = $('#dlg');
 $('#sheetBody').addEventListener('click', e => {
   if (!$('#filters')) return; const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'fapply') return closeSheet();
-  if (b.id === 'fclear') { for (const k of ['barrio', 'tipo', 'momento', 'plan', 'precio', 'rate', 'extras']) F[k].clear(); F.terr = F.sol = ''; F.when = null; F.estado = ''; F.fav = false; }
-  else if (b.dataset.q) { if (b.dataset.q === 'fav') F.fav = !F.fav; else F.estado = F.estado === b.dataset.q ? '' : b.dataset.q; }
-  else if (b.dataset.set) { const k = b.dataset.set; F[k] = F[k] === b.dataset.v ? '' : b.dataset.v; if (k === 'terr' && F.terr !== 'si') F.sol = ''; }
+  if (b.id === 'fclear') { for (const k of ['tipo', 'momento', 'plan', 'precio', 'rate', 'extras']) F[k].clear(); F.terr = F.sol = false; F.when = null; setZona(null); }
+  else if (b.dataset.tog) { const k = b.dataset.tog; F[k] = !F[k]; if (!F.terr) F.sol = false; }
   else if (b.dataset.now !== undefined) F.when = null;
   else if (b.dataset.f) { const k = b.dataset.f; let v = b.dataset.v; if (k === 'precio' || k === 'rate') v = +v; F[k].has(v) ? F[k].delete(v) : F[k].add(v); }
   else return;
   renderAll();
 });
-$('#sheetBody').addEventListener('change', e => { if (e.target.id === 'fwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); renderAll(); } });
+$('#sheetBody').addEventListener('change', e => {
+  if (e.target.id === 'fwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); renderAll(); }
+  if (e.target.id === 'fzona') { const [d, b] = e.target.value.split('|'); setZona(d ? { d, b: b || null } : null); renderAll(); }
+});
 function openSheet(html) { $('#sheetBody').innerHTML = html; sheet.hidden = false; $('.sheet-card', sheet).scrollTop = 0; hydrate(sheet); }
 function closeSheet() { sheet.hidden = true; $('.sheet-card', sheet).classList.remove('tall'); $('#sheetBody').innerHTML = ''; }
 function openDlg(html) { $('#dlgBody').innerHTML = html; dlg.hidden = false; hydrate(dlg); }
