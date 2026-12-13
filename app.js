@@ -1239,7 +1239,9 @@ async function extSearch(auto) {
 qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 2) sTimer = setTimeout(() => extSearch(true), 450); });
 qEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); extSearch(); } else if (e.key === 'Escape') qEl.blur(); });
 qEl.addEventListener('focus', () => { closeLayers(); if (UI.view && UI.state !== 'hidden') bsSet('peek'); renderSugg(); });
-qEl.addEventListener('blur', () => setTimeout(renderSugg, 150));
+qEl.addEventListener('blur', () => setTimeout(renderSugg, 250));
+/* volver a tocar el buscador ya abierto: el historial / las sugerencias siguen a la vista */
+qEl.addEventListener('click', () => { if (document.activeElement !== qEl) qEl.focus(); renderSugg(); setTimeout(renderSugg, 300); });
 $('#qClear').addEventListener('mousedown', e => e.preventDefault());
 $('#acctBtn').addEventListener('mousedown', e => e.preventDefault());
 /* en la app del iPhone, los enlaces externos se abren en una hoja de Safari */
