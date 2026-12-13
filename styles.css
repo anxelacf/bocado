@@ -504,3 +504,14 @@ body.dragging .bs{transition:none}
 .emb-frame{display:block;width:100%;height:68dvh;border:0;border-radius:12px;background:#fff}
 .emb-load{margin:4px 2px}
 .emb-gal .ph{width:150px;height:200px}
+/* historial de búsquedas */
+.sg-hh{display:flex;align-items:center;justify-content:space-between;padding-right:6px}
+.sg-hh .mini{font-size:13px}
+.sg.hrow{padding:0 4px 0 0;gap:0}
+.hrow .hgo{flex:1;min-width:0;display:flex;gap:12px;align-items:center;border:0;background:none;text-align:left;padding:10px 12px;min-height:48px;color:inherit}
+.hrow .hgo>svg{width:18px;height:18px;margin:0 1px}
+.hrow .hx{flex:none;width:36px;height:36px;border:0;background:none;border-radius:50%;display:grid;place-items:center;color:var(--mute)}
+.hrow .hx svg{width:15px;height:15px}
+/* fotos más pequeñas en la ficha */
+.bs .bs-hero{height:120px}
+.gal.gph .ph{width:104px;height:104px}

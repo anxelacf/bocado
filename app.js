@@ -11,6 +11,7 @@ const fmtDate = s => { if (!s) return ''; const [y,m,d] = s.split('-').map(Numbe
 const eur = n => (n === '' || n == null || isNaN(n)) ? '' : Number(n).toLocaleString('es-ES', {style:'currency', currency:'EUR'});
 const igHandle = s => { s = String(s || '').trim(); const m = s.match(/instagram\.com\/([A-Za-z0-9._]+)/); if (m) return m[1]; return s.replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, ''); };
 const ico = {
+  clock: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.7-4-2.4V7z"/></svg>',
   bm: '<svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1zm1 2v12.6l5-2.9 5 2.9V5z"/></svg>',
   bmOn: '<svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>',
   share: '<svg viewBox="0 0 24 24"><path d="m12 2 4.2 4.2-1.4 1.4L13 5.8V15h-2V5.8L9.2 7.6 7.8 6.2zM5 10h4v2H6v8h12v-8h-3v-2h4a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1z"/></svg>',
@@ -1088,9 +1089,22 @@ bsBody.addEventListener('click', e => {
 /* ============ barra de búsqueda ============ */
 let sTimer = null, sSeq = 0;
 const qEl = $('#q');
+/* historial de búsquedas (en este dispositivo) */
+const HK = 'mapetito.historial';
+let HIST = []; try { HIST = JSON.parse(localStorage.getItem(HK) || '[]'); } catch (e) {}
+const hKey = h => h.t === 'q' ? 'q:' + norm(h.q) : h.t === 'p' ? 'p:' + h.id : h.gid ? 'g:' + h.gid : 'o:' + norm(h.name) + h.lat;
+function histAdd(h) { const k = hKey(h); HIST = [Object.assign(h, { at: Date.now() }), ...HIST.filter(x => hKey(x) !== k)].slice(0, 15); try { localStorage.setItem(HK, JSON.stringify(HIST)); } catch (e) {} }
+function histHtml() {
+  const items = HIST.filter(h => h.t !== 'p' || byId(h.id)).slice(0, 10);
+  if (!items.length) return '';
+  return `<div class="sg-hh"><h4>Recientes</h4><button class="mini" data-hclear>Borrar historial</button></div>` + items.map((h, i) => {
+    const p = h.t === 'p' ? byId(h.id) : null, title = h.t === 'q' ? h.q : p ? p.name : h.name, sub = h.t === 'q' ? 'Búsqueda' : p ? (p.barrio || p.address || '') : (h.address || '');
+    return `<div class="sg hrow"><button class="hgo" data-h="${HIST.indexOf(h)}">${p ? `<span class="sdot" style="background:${COL[p.estado]}"></span>` : ico.clock}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span></button><button class="hx" data-hx="${HIST.indexOf(h)}" aria-label="Quitar">${ico.x}</button></div>`; }).join('');
+}
 function renderSugg(loading) {
   const q = qEl.value.trim(), box = $('#sugg'); $('#qClear').hidden = !q;
-  if (!q || document.activeElement !== qEl) { box.hidden = true; return; }
+  if (document.activeElement !== qEl) { box.hidden = true; return; }
+  if (!q) { const h = histHtml(); box.innerHTML = h; box.hidden = !h; return; }
   const nq = norm(q);
   const mine = S.places.filter(p => norm([p.name, p.address, p.barrio, p.tipos.join(' ')].join(' ')).includes(nq)).slice(0, 5);
   const ext = UI.sres;
@@ -1102,7 +1116,7 @@ function renderSugg(loading) {
   box.hidden = false;
 }
 async function extSearch() {
-  const q = qEl.value.trim(); if (!q) return; const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
+  const q = qEl.value.trim(); if (!q) return; histAdd({ t: 'q', q }); const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
   let r = []; try { r = gReady() ? await gSearch(q) : await osmSearch(q); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== sSeq) return; UI.sres = r; renderSugg();
 }
@@ -1120,10 +1134,18 @@ $('#qClear').onclick = () => { qEl.value = ''; UI.sres = null; renderSugg(); qEl
 $('#sugg').addEventListener('mousedown', e => e.preventDefault());
 $('#sugg').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.hclear !== undefined) { HIST = []; localStorage.removeItem(HK); return renderSugg(); }
+  if (b.dataset.hx) { HIST.splice(+b.dataset.hx, 1); localStorage.setItem(HK, JSON.stringify(HIST)); return renderSugg(); }
+  if (b.dataset.h) { const h = HIST[+b.dataset.h]; if (!h) return;
+    if (h.t === 'q') { qEl.value = h.q; histAdd({ t: 'q', q: h.q }); UI.sres = null; renderSugg(); return extSearch(); }
+    histAdd(Object.assign({}, h)); qEl.blur(); $('#sugg').hidden = true; setTab('explore');
+    if (h.t === 'p') return openDetail(h.id, backFor());
+    if (h.gid && gReady()) return previewG(h.gid, backFor());
+    return showExt({ source: 'osm', type: '', name: h.name, address: h.address, lat: h.lat, lng: h.lng }, backFor()); }
   if (b.dataset.sgo !== undefined) return extSearch();
   const q = qEl.value.trim(); qEl.blur(); $('#sugg').hidden = true; setTab('explore');
-  if (b.dataset.sp) openDetail(b.dataset.sp, backFor());
-  else if (b.dataset.sr) { const r = UI.sres[+b.dataset.sr]; r.gid ? previewG(r.gid, backFor()) : showExt(Object.assign({ source: 'osm', type: '' }, r), backFor()); }
+  if (b.dataset.sp) { histAdd({ t: 'p', id: b.dataset.sp }); openDetail(b.dataset.sp, backFor()); }
+  else if (b.dataset.sr) { const r = UI.sres[+b.dataset.sr]; histAdd({ t: r.gid ? 'g' : 'o', gid: r.gid || '', name: r.name, address: r.address || '', lat: r.lat, lng: r.lng }); r.gid ? previewG(r.gid, backFor()) : showExt(Object.assign({ source: 'osm', type: '' }, r), backFor()); }
   else if (b.dataset.sadd !== undefined) openForm(null, { name: q });
 });
 $('#cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
