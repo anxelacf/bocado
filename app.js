@@ -456,11 +456,40 @@ function renderList() {
   }
   if (!items.length) { $('#list').innerHTML = `<div class="empty"><h3>Nada con estos filtros</h3><p>Prueba a quitar alguno.</p></div>`; return; }
   $('#list').innerHTML = items.map(p => `<button class="card${p.id === selId ? ' sel' : ''}" data-id="${p.id}">
-    <div class="thumb" ${p.photos[0] ? `data-img="${p.photos[0]}"` : ''}>${p.photos[0] ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>
+    <div class="thumb" ${p.photos[0] ? `data-img="${p.photos[0]}"` : p.g?.placeId ? `data-gth="${esc(p.g.placeId)}"${gthCached(p.g.placeId) ? ` style="background-image:url('${esc(gthCached(p.g.placeId))}')"` : ''}` : ''}>${p.photos[0] || gthCached(p.g?.placeId) ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>
     <div class="info"><h3><span>${esc(p.name)}</span>${p.fav ? ico.heart.replace('<svg', '<svg class="heart"') : ''}</h3>
     <div class="meta">${esc([p.barrio, p.precio ? '€'.repeat(p.precio) : '', p.rating ? '★ ' + p.rating : (p.g?.rating ? 'Google ' + p.g.rating : '')].filter(Boolean).join(' · ') || p.address)}</div>
     <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
-  hydrate($('#list'));
+  hydrate($('#list')); gThumbs($('#list'));
+}
+/* miniatura de la lista: foto principal de Google (se guarda unos dias en el movil) */
+const GTH_KEY = 'mapetito.gfotos', GTH_MS = 5 * 864e5;
+let GTH = {}; try { GTH = JSON.parse(localStorage.getItem(GTH_KEY) || '{}'); } catch (e) { GTH = {}; }
+const gthCached = id => { const x = id && GTH[id]; return (x && x.u && Date.now() - x.t < GTH_MS) ? x.u : (id && gCache.get(id)?.photoUris?.[0]) || ''; };
+const gthQ = [], gthWait = new Set(); let gthRun = 0, gthIO = null;
+async function gthFetch(id) {
+  const { Place } = await google.maps.importLibrary('places');
+  const p = new Place({ id }); await p.fetchFields({ fields: ['photos'] });
+  return p.photos?.[0]?.getURI({ maxWidth: 240 }) || '';
+}
+function gthPump() {
+  while (gthRun < 3 && gthQ.length) {
+    const id = gthQ.shift(); gthRun++;
+    gthFetch(id).then(u => {
+      GTH[id] = { u, t: Date.now() }; try { localStorage.setItem(GTH_KEY, JSON.stringify(GTH)); } catch (e) {}
+      if (u) for (const el of $$(`[data-gth="${CSS.escape(id)}"]`)) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; }
+    }).catch(e => console.warn('foto', e)).finally(() => { gthWait.delete(id); gthRun--; gthPump(); });
+  }
+}
+function gthWant(el) {
+  const id = el.dataset.gth; if (!id || gthWait.has(id)) return;
+  const x = GTH[id]; if (x && Date.now() - x.t < (x.u ? GTH_MS : 864e5)) return;
+  gthWait.add(id); gthQ.push(id); gthPump();
+}
+function gThumbs(root) {
+  if (!gReady() || !root) return;
+  if (!gthIO && 'IntersectionObserver' in window) gthIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { gthIO.unobserve(e.target); gthWant(e.target); } }), { rootMargin: '200px' });
+  for (const el of $$('[data-gth]', root)) { if (gthIO) gthIO.observe(el); else gthWant(el); }
 }
 function renderAll() { if (UI.view === 'saved') { renderQuick(); renderList(); } renderFilters(); M.setMarkers(filtered()); }
 
@@ -521,6 +550,7 @@ const M = {
     });
     this.map.addListener('contextmenu', e => { if (e.latLng) mapHold(e.latLng.lat(), e.latLng.lng()); });
     this.map.addListener('dragstart', () => Loc.unfollow());
+    setTimeout(() => gThumbs($('#list')), 0);
     this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); mapMoved(); });
   },
   el(html) { const d = document.createElement('div'); d.innerHTML = html; return d.firstChild; },
