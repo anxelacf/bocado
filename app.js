@@ -920,7 +920,7 @@ async function fetchText(u) {
   const r = await fetch(u); return r.ok ? r.text() : '';
 }
 const BOOK_RE = /covermanager\.com|thefork\.|eltenedor\.|opentable\.|resy\.com|sevenrooms\.com|exploretock\.com|bookatable\.|restoo\.|tablein\.|quandoo\.|resdiary\.com|meitre\.|mesa247|tableo\.|guestonline\.|zenchef\.|dish\.co|reservas\.|\/reservas?\b|\/booking\b|\/book\b/i;
-const SITE_KEY = 'mapetito.webs3';
+const SITE_KEY = 'mapetito.webs4';
 const siteMem = (() => { try { return JSON.parse(localStorage.getItem(SITE_KEY) || '{}'); } catch (e) { return {}; } })();
 const sitePending = new Map();
 /* busca en la web del local el enlace de reservas y el de la carta (se guarda una semana) */
@@ -929,7 +929,7 @@ const PROV_RE = /covermanager|thefork|eltenedor|opentable|resy\.com|sevenrooms|e
 function scanPage(html, base) {
   const doc = new DOMParser().parseFromString(html, 'text/html'), host = new URL(base).host;
   const abs = h => { try { return new URL(h, base).href.split('#')[0]; } catch (e) { return ''; } };
-  const r = { book: '', bookTxt: '', menuPdf: '', menuTxt: '', imgs: [], pages: [] };
+  const r = { book: '', bookTxt: '', menuPdf: '', menuTxt: '', imgs: [], pages: [], ig: '' };
   for (const im of doc.querySelectorAll('img')) { const src = im.getAttribute('data-src') || im.getAttribute('src') || ''; const u = abs(src); if (/^https?:/.test(u) && /carta|menu/i.test(src + ' ' + (im.alt || '')) && !/logo|icon/i.test(src) && r.imgs.length < 10 && !r.imgs.includes(u)) r.imgs.push(u); }
   for (const el of doc.querySelectorAll('iframe[src]')) { const u = abs(el.getAttribute('src')); if (PROV_RE.test(u)) r.book ||= u; else if (/\.pdf(\?|$)/i.test(u)) r.menuPdf ||= u; }
   for (const a of doc.querySelectorAll('a[href]')) {
@@ -937,6 +937,7 @@ function scanPage(html, base) {
     const txt = norm([a.textContent, a.title, a.getAttribute('aria-label')].join(' ')).trim(), path = norm(decodeURIComponent(new URL(u).pathname));
     const pdf = /\.pdf(\?|$)/i.test(u), inner = new URL(u).host === host;
     if (!r.book && PROV_RE.test(u)) r.book = u;
+    if (!r.ig) { const m = u.match(/^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]{2,30})\/?(?:\?|$)/); if (m && !/^(p|reel|reels|explore|stories|accounts|tv|share|direct)$/i.test(m[1])) r.ig = m[1]; }
     const isBook = /reserv|book a table|book now|booking/.test(txt) || /reserv|booking/.test(path);
     const isMenu = /\bcarta\b|\bcartas\b|\bmenu\b|\bmenus\b|nuestra carta|la carta|food|bebidas|gastronomia|platos/.test(txt) || /carta|menu|gastronomia/.test(path);
     if (isBook && !r.bookTxt && BOOK_RE.test(u + ' /reservas')) r.bookTxt = u;
@@ -966,7 +967,7 @@ function siteInfo(web) {
       }
       out.book = book || home.bookTxt || bookPage;
       out.menu = menuPdf || menuPage || home.menuTxt;
-      out.menuImgs = imgs;
+      out.menuImgs = imgs; out.ig = home.ig || subs.find(x => x?.ig)?.ig || '';
     } catch (e) { out.err = 1; out.t = Date.now() - 6.9 * 864e5; }
     siteMem[web] = out; try { localStorage.setItem(SITE_KEY, JSON.stringify(siteMem)); } catch (e) {}
     sitePending.delete(web); return out;
@@ -993,6 +994,12 @@ function actionsHtml(c) {
     </div>
     <div class="pills" id="pills">${canBook ? `<button class="pill pri" data-pa="book">${ico.cal}Reservar</button>` : ''}<button class="pill" data-pa="menu">${ico.menu}Carta</button>${reviews ? `<button class="pill" data-pa="reviews">${ico.star}Reseñas</button>` : ''}</div>
     <div class="embed" id="embed"></div>`;
+}
+/* Instagram del local: si no lo tiene, lo busca en su web */
+function fillIg(p) {
+  if (!p || p.ig || !p.web) return;
+  siteInfo(p.web).then(info => { if (!info.ig || p.ig) return; p.ig = info.ig; save();
+    const a = UI.view === 'place' && UI.pid === p.id && $('.lnk.ig', bs); if (a) a.href = 'https://instagram.com/' + info.ig; });
 }
 /* después de pintar la ficha: mira en la web si hay reservas para enseñar el botón */
 function checkBooking(web) {
@@ -1334,18 +1341,17 @@ function openDetail(id, back) {
     <div class="row" style="justify-content:space-between"><span class="muted">Mi valoración</span>${starsHtml(p.rating)}</div>
     ${actionsHtml(c)}
     ${p.g ? `<div class="item"><div class="ginfo">${p.g.rating ? `<span class="gr">★ ${String(p.g.rating).replace('.', ',')}</span><span class="muted">${p.g.count} reseñas en Google</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>
-      ${p.g.hours?.length ? `<details><summary>Horario</summary><ul>${p.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}
-      ${gReady() ? `<button class="mini" data-act="grefresh">Actualizar datos de Google</button>` : ''}</div>` : gReady() ? `<button class="btn ghost" data-act="glink">${ico.g} Vincular con Google Maps</button>` : ''}
+      ${p.g.hours?.length ? `<details><summary>Horario</summary><ul>${p.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}</div>` : gReady() ? `<button class="btn ghost" data-act="glink">${ico.g} Vincular con Google Maps</button>` : ''}
   </div>
   ${gph.length > (p.photos[0] ? 0 : 1) ? `<div class="sec"><div class="sec-h"><h3>Fotos de Google</h3></div>${gGal(gph)}</div>` : ''}
   <div class="sec"><div class="sec-h"><h3>Mis fotos</h3></div>${gal(p.photos, 'photos')}</div>
-  <div class="sec"><div class="sec-h"><h3>Visitas y tickets</h3><button class="add-s" data-act="visit">+ Visita</button></div>
+  <div class="sec"><div class="sec-h"><h3>Tickets</h3><button class="add-s" data-act="visit">+ Añadir</button></div>
     ${p.visits.length ? `<p class="muted" style="margin:-4px 0 10px">${p.visits.length} ${p.visits.length === 1 ? 'visita' : 'visitas'}${spent ? ' · ' + eur(spent) + ' en total' : ''}</p>` : '<p class="muted">Guarda cada visita con la foto del ticket para recordar los precios de ese día.</p>'}
     ${[...p.visits].sort((a, b) => b.date.localeCompare(a.date)).map(v => `<div class="item"><div class="item-h"><div><b>${esc(fmtDate(v.date))}</b>${v.people ? `<span class="muted"> · ${esc(v.people)} pers.</span>` : ''}${v.repeat === true ? '<span class="tag d" style="margin-left:6px">Repetiría</span>' : v.repeat === false ? '<span class="tag" style="margin-left:6px">No repetiría</span>' : ''}</div><div class="row" style="gap:2px">${v.total ? `<span class="price">${esc(eur(v.total))}</span>` : ''}<button class="mini" data-act="visit" data-vid="${v.id}">Editar</button></div></div>
       ${v.items ? `<p>${esc(v.items)}</p>` : ''}${v.people && v.total ? `<p class="muted">${esc(eur(v.total / v.people))} por persona</p>` : ''}${v.tickets.length ? `<div class="gal sm">${v.tickets.map(t => `<button class="ph" data-img="${t}" data-view="${t}" aria-label="Ver ticket"></button>`).join('')}</div>` : ''}</div>`).join('')}
   </div>
   <div class="sec"><div class="sec-h"><h3>Recomendado por</h3><button class="add-s" data-act="rec">+ Añadir</button></div>
-    ${p.recs.length ? '' : '<p class="muted">Guarda aquí las capturas del influencer o amiga que te lo recomendó.</p>'}
+    ${p.recs.length ? '' : '<p class="muted">Añade quién te lo recomendó (un influencer, una amiga…) y sus fotos o capturas. Así luego ves en tu perfil quién acierta más.</p>'}
     ${p.recs.map(r => `<div class="item"><div class="item-h"><div><b>${esc(r.name || '@' + igHandle(r.ig))}</b>${r.ig ? ` <a href="https://instagram.com/${esc(igHandle(r.ig))}" target="_blank" rel="noopener" class="muted" style="color:#d6249f">@${esc(igHandle(r.ig))}</a>` : ''}</div><button class="mini" data-act="rec" data-rid="${r.id}">Editar</button></div>${r.note ? `<p>${esc(r.note)}</p>` : ''}${r.shots.length ? `<div class="gal sm">${r.shots.map(t => `<button class="ph" data-img="${t}" data-view="${t}" aria-label="Ver captura"></button>`).join('')}</div>` : ''}</div>`).join('')}
   </div>
   <div class="sec"><div class="sec-h"><h3>Comentarios</h3></div>
@@ -1354,8 +1360,9 @@ function openDetail(id, back) {
   </div>
   <div class="sec" style="padding-bottom:24px"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
-  checkBooking(p.web);
-  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
+  checkBooking(p.web); fillIg(p);
+  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
+    if (!p.web && d.web) { p.web = d.web; if (!p.ig && /instagram\.com\//.test(d.web)) p.ig = igHandle(d.web); save(); fillIg(p); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
 bs.addEventListener('click', async e => {
@@ -1419,16 +1426,26 @@ function openVisit(p, vid) {
 function openRec(p, rid) {
   const r = rid ? p.recs.find(x => x.id === rid) : { id: uid(), name: '', ig: '', note: '', shots: [] };
   const draft = { ...r, shots: [...r.shots] };
-  const names = uniq(S.places.flatMap(x => x.recs.map(y => y.name)));
+  const people = []; for (const x of S.places) for (const y of x.recs) { if (!y.name) continue; const o = people.find(q => norm(q.name) === norm(y.name)); if (!o) people.push({ name: y.name, ig: y.ig || '', n: 1 }); else { o.n++; if (!o.ig && y.ig) o.ig = y.ig; } }
+  people.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   const draw = () => {
     openDlg(`<form class="pad form" id="rform"><h2>Recomendado por</h2>
-      <div class="fl"><label for="rn">Nombre</label><input class="inp" id="rn" list="recnames" value="${esc(draft.name)}" placeholder="Ej. Comer en Madrid, mi prima Lucía…"><datalist id="recnames">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div class="fl"><label for="rn">Nombre</label><input class="inp" id="rn" value="${esc(draft.name)}" placeholder="Busca o escribe un nombre nuevo" autocomplete="off"><div class="sug" id="rnsug" hidden></div></div>
       <div class="fl"><label for="ri">Su Instagram</label><input class="inp" id="ri" value="${esc(draft.ig)}" placeholder="@usuario o enlace al perfil" autocapitalize="off"></div>
       <div class="fl"><label for="rno">Qué dijo</label><textarea class="inp" id="rno" placeholder="Lo que recomienda pedir…">${esc(draft.note)}</textarea></div>
-      <div class="fl"><span class="lbl">Capturas de pantalla</span>${gal(draft.shots, 'shots', true)}</div>
+      <div class="fl"><span class="lbl">Fotos y capturas</span>${gal(draft.shots, 'shots', true)}</div>
       <div class="actions">${rid ? '<button type="button" class="btn danger" data-rdel>Borrar</button>' : ''}<button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div></form>`);
     const f = $('#rform'); const sync = () => { draft.name = $('#rn').value.trim(); draft.ig = igHandle($('#ri').value); draft.note = $('#rno').value; };
-    $('#rn').onchange = () => { const known = S.places.flatMap(x => x.recs).find(y => y.name === $('#rn').value && y.ig); if (known && !$('#ri').value) $('#ri').value = '@' + known.ig; };
+    const sugDraw = () => { const q = norm($('#rn').value.trim()), list = people.filter(o => !q || norm(o.name).includes(q)), exact = people.some(o => norm(o.name) === q);
+      $('#rnsug').innerHTML = list.map(o => `<button type="button" data-pick="${esc(o.name)}"><b>${esc(o.name)}</b>${o.ig ? `<span>@${esc(igHandle(o.ig))}</span>` : ''}<i>${o.n} ${o.n === 1 ? 'sitio' : 'sitios'}</i></button>`).join('')
+        + (q && !exact ? `<button type="button" class="new" data-pick-new>+ Crear «${esc($('#rn').value.trim())}»</button>` : '')
+        + (!list.length && !q ? '<p class="muted">Aún no tienes a nadie. Escribe su nombre para crearlo.</p>' : '');
+      $('#rnsug').hidden = false; };
+    $('#rn').onfocus = sugDraw; $('#rn').oninput = sugDraw;
+    $('#rnsug').onclick = e => { const b = e.target.closest('button'); if (!b) return; e.preventDefault();
+      if (b.dataset.pick) { $('#rn').value = b.dataset.pick; const o = people.find(q => q.name === b.dataset.pick); if (o?.ig && !$('#ri').value) $('#ri').value = '@' + igHandle(o.ig); }
+      $('#rnsug').hidden = true; };
+    $('#rn').onblur = () => setTimeout(() => { if ($('#rnsug')) $('#rnsug').hidden = true; }, 200);
     f.onclick = async e => { const t = e.target.closest('[data-rm],[data-rdel],[data-close]'); if (!t) return;
       if (t.dataset.close !== undefined) return closeDlg(); sync();
       if (t.dataset.rm) { e.stopPropagation(); draft.shots = draft.shots.filter(x => x !== t.dataset.imgId); draw(); }
@@ -1447,22 +1464,24 @@ function openForm(id, preset) {
   D = JSON.parse(JSON.stringify(base)); D._new = !id; D._gphoto = null; D._results = null;
   drawForm();
 }
+const TAG_BASE = { planes: PLANES, momentos: MOMENTOS, tipos: TIPOS, extras: EXTRAS, listas: [] };
 function tagPick(key, values, custom) {
-  return `<div class="chips">${values.map(v => `<button type="button" class="chip${D[key].includes(v) ? ' on' : ''}" data-tg="${key}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>${custom ? `<div class="addchip"><input class="inp" data-newtag="${key}" placeholder="${custom}"><button type="button" class="btn" data-addtag="${key}" style="min-height:40px">Añadir</button></div>` : ''}`;
+  const own = v => custom && !TAG_BASE[key].includes(v);
+  return `<div class="chips">${values.map(v => `<button type="button" class="chip${D[key].includes(v) ? ' on' : ''}${own(v) ? ' own' : ''}" data-tg="${key}" data-v="${esc(v)}">${esc(v)}${own(v) ? `<span class="tgdel" data-tgdel="${key}" data-v="${esc(v)}" role="button" aria-label="Borrar ${esc(v)}">✕</span>` : ''}</button>`).join('')}</div>${custom ? `<div class="addchip"><input class="inp" data-newtag="${key}" placeholder="${custom}"><button type="button" class="btn" data-addtag="${key}" style="min-height:40px">Añadir</button></div>` : ''}`;
 }
 function drawForm() {
   const g = gReady();
-  const locOk = D.lat != null, keep = !!$('#pform');
+  const locOk = D.lat != null, keep = !!$('#pform'), fixed = !!D.g?.placeId;
   openSheet(`<form class="pad form" id="pform">
-    <div class="row" style="justify-content:space-between"><h2>${D._new ? 'Nuevo sitio' : 'Editar sitio'}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><h2>${D._new ? 'Nuevo sitio' : 'Editar sitio'}</h2>${fixed ? `<p class="muted fsub">${esc(D.name)}${D.address ? ' · ' + esc(D.address) : ''}</p>` : ''}</div><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
     ${D._new ? `<div class="fl"><label for="fs">Busca el local ${g ? 'en Google Maps' : 'por nombre o dirección'}</label>
       <div class="row" style="flex-wrap:nowrap"><input class="inp" id="fs" placeholder="Ej. Casa Dani Madrid" enterkeyhint="search"><button type="button" class="btn dark" data-act="search" aria-label="Buscar">${ico.search}</button></div>
       <div class="results" id="fres">${D._results ? (D._results.length ? D._results.map((r, i) => `<button type="button" class="res" data-ri="${i}"><b>${esc(r.name)}</b><span>${esc(r.address)}</span></button>`).join('') : '<p class="muted">Sin resultados. Prueba con nombre + ciudad, o márcalo en el mapa.</p>') : ''}</div></div>` : ''}
-    <div class="locbox${locOk ? ' ok' : ''}">${ico.g}<span style="flex:1">${locOk ? 'Ubicación guardada' + (D.g?.placeId ? ' y vinculada a Google Maps' : '') : 'Sin ubicación todavía'}</span><button type="button" class="btn" style="min-height:38px;padding:0 12px;background:var(--bg)" data-act="pick">${locOk ? 'Mover' : 'Marcar en el mapa'}</button></div>
+    ${fixed ? '' : `<div class="locbox${locOk ? ' ok' : ''}">${ico.g}<span style="flex:1">${locOk ? 'Ubicación guardada' + (D.g?.placeId ? ' y vinculada a Google Maps' : '') : 'Sin ubicación todavía'}</span><button type="button" class="btn" style="min-height:38px;padding:0 12px;background:var(--bg)" data-act="pick">${locOk ? 'Mover' : 'Marcar en el mapa'}</button></div>
     <div class="fl"><label for="fn">Nombre</label><input class="inp" id="fn" value="${esc(D.name)}" required></div>
     <div class="fl"><label for="fa">Dirección</label><input class="inp" id="fa" value="${esc(D.address)}"></div>
     <div class="two"><div class="fl"><label for="fb">Barrio</label><input class="inp" id="fb" list="barrios" value="${esc(D.barrio)}"><datalist id="barrios">${uniq(S.places.map(p => p.barrio)).map(b => `<option value="${esc(b)}">`).join('')}</datalist></div>
-    <div class="fl"><label for="fc">Ciudad</label><input class="inp" id="fc" value="${esc(D.city)}"></div></div>
+    <div class="fl"><label for="fc">Ciudad</label><input class="inp" id="fc" value="${esc(D.city)}"></div></div>`}
     <div class="fl"><span class="lbl">Estado</span><div class="row"><div class="seg" style="flex:1"><button type="button" class="${D.estado === 'quiero' ? 'on q' : ''}" data-st="quiero">Quiero ir</button><button type="button" class="${D.estado === 'ido' ? 'on d' : ''}" data-st="ido">He ido</button></div><button type="button" class="favbtn${D.fav ? ' on' : ''}" data-act="fav" aria-label="Favorito">${ico.heart}</button></div></div>
     <div class="two"><div class="fl"><span class="lbl">Mi valoración</span>${starsHtml(D.rating, 'data-frate')}</div>
     <div class="fl"><span class="lbl">Precio</span><div class="seg">${[1, 2, 3, 4].map(n => `<button type="button" class="${D.precio === n ? 'on' : ''}" data-pr="${n}">${'€'.repeat(n)}</button>`).join('')}</div></div></div>
@@ -1472,21 +1491,20 @@ function drawForm() {
     <div class="fl"><span class="lbl">Extras</span>${tagPick('extras', uniq([...EXTRAS, ...S.places.flatMap(p => p.extras), ...D.extras]), 'Otro extra…')}</div>
     <div class="fl"><span class="lbl">Listas</span>${tagPick('listas', uniq([...S.lists, ...D.listas]), 'Nueva lista…')}</div>
     <div class="fl"><label for="fi">Instagram del local</label><input class="inp" id="fi" value="${esc(D.ig ? '@' + igHandle(D.ig) : '')}" placeholder="@local o enlace" autocapitalize="off">
-      ${D.name ? `<p class="muted" style="margin:6px 0 0"><a href="${esc(igSearch(D))}" target="_blank" rel="noopener" style="color:var(--tom)">Buscar su Instagram en Google</a> y pega aquí el @.</p>` : ''}</div>
-    <div class="fl"><label for="fg">Enlace de Google Maps (opcional)</label><input class="inp" id="fg" value="${esc(D.gmaps)}" placeholder="Pega el enlace de compartir de Google Maps"></div>
-    <div class="two"><div class="fl"><label for="fw">Web</label><input class="inp" id="fw" value="${esc(D.web)}" inputmode="url"></div><div class="fl"><label for="fp">Teléfono</label><input class="inp" id="fp" value="${esc(D.phone)}" inputmode="tel"></div></div>
+      <p class="muted" style="margin:6px 0 0">Si no se ha encontrado el perfil automáticamente, puedes <a href="${esc(D.name ? igSearch(D) : 'https://www.instagram.com/')}" target="_blank" rel="noopener" style="color:var(--tom)">buscarlo en Instagram</a> y pegarlo aquí.</p></div>
+    ${fixed ? '' : `<div class="two"><div class="fl"><label for="fw">Web</label><input class="inp" id="fw" value="${esc(D.web)}" inputmode="url"></div><div class="fl"><label for="fp">Teléfono</label><input class="inp" id="fp" value="${esc(D.phone)}" inputmode="tel"></div></div>`}
     ${D._new ? `<div class="fl"><span class="lbl">Fotos</span>${gal(D.photos, 'photos')}</div>` : ''}
-    <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">${D._new ? 'Guardar sitio' : 'Guardar cambios'}</button></div>
+    <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div>
   </form>`, keep);
   const f = $('#pform');
   $('#fs')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
-  $('#fg').addEventListener('change', () => { const r = parseGmapsUrl($('#fg').value); syncForm(); if (r.lat != null) { D.lat = r.lat; D.lng = r.lng; if (!D.name && r.name) D.name = r.name; fillReverse(); drawForm(); toast('Ubicación sacada del enlace'); } else if ($('#fg').value) toast('Ese enlace no trae coordenadas; marca el sitio en el mapa'); });
+  $('#fg')?.addEventListener('change', () => { const r = parseGmapsUrl($('#fg').value); syncForm(); if (r.lat != null) { D.lat = r.lat; D.lng = r.lng; if (!D.name && r.name) D.name = r.name; fillReverse(); drawForm(); toast('Ubicación sacada del enlace'); } else if ($('#fg').value) toast('Ese enlace no trae coordenadas; marca el sitio en el mapa'); });
   f.onsubmit = e => { e.preventDefault(); submitForm(); };
 }
 function syncForm() {
   if (!$('#pform')) return;
-  const v = id => $('#' + id)?.value ?? '';
-  Object.assign(D, { name: v('fn').trim(), address: v('fa').trim(), barrio: v('fb').trim(), city: v('fc').trim(), ig: igHandle(v('fi')), gmaps: v('fg').trim(), web: v('fw').trim(), phone: v('fp').trim() });
+  const set = (id, k, f = x => x.trim()) => { const el = $('#' + id); if (el) D[k] = f(el.value); };
+  set('fn', 'name'); set('fa', 'address'); set('fb', 'barrio'); set('fc', 'city'); set('fi', 'ig', igHandle); set('fw', 'web'); set('fp', 'phone');
   if (D.web && !/^https?:/.test(D.web)) D.web = 'https://' + D.web;
 }
 async function doSearch() {
@@ -1497,7 +1515,12 @@ async function doSearch() {
 }
 async function fillReverse() { if (D.address && D.barrio) return; const r = await osmReverse(D.lat, D.lng); syncForm(); for (const k of ['address', 'barrio', 'city']) if (!D[k] && r[k]) D[k] = r[k]; if ($('#pform')) { $('#fa').value = D.address; $('#fb').value = D.barrio; $('#fc').value = D.city; } }
 $('#sheetBody').addEventListener('click', async e => {
-  if (!$('#pform')) return; const t = e.target.closest('button,[data-rm]'); if (!t) return;
+  if (!$('#pform')) return; const t = e.target.closest('[data-tgdel],button,[data-rm]'); if (!t) return;
+  if (t.dataset.tgdel) { e.stopPropagation(); syncForm(); const k = t.dataset.tgdel, v = t.dataset.v, n = S.places.filter(x => (x[k] || []).includes(v)).length;
+    const ok = await ask(`¿Borrar «${v}»?${n ? ` Se quitará de ${n} ${n === 1 ? 'sitio' : 'sitios'}.` : ''}`); if (!ok) return;
+    for (const x of S.places) if (x[k]?.includes(v)) x[k] = x[k].filter(y => y !== v);
+    D[k] = D[k].filter(y => y !== v); if (k === 'listas') S.lists = S.lists.filter(y => y !== v);
+    save(); renderAll(); drawForm(); return; }
   if (t.dataset.rm) { e.stopPropagation(); syncForm(); const k = t.dataset.imgId; D.photos = D.photos.filter(x => x !== k); delImg(k); drawForm(); return; }
   if (t.dataset.ri) { syncForm(); const r = D._results[+t.dataset.ri]; D._results = null;
     if (r.gid) { try { const d = await gDetails(r.gid); Object.assign(D, { name: d.name }); applyG(D, d, true); if (d.type && !D.tipos.length) {} } catch (err) { toast('Error con Google: ' + err.message); } }
