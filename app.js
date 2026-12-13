@@ -72,7 +72,7 @@ const delImg = id => { Cloud.remove(id); return tx('readwrite', st => st.delete(
 const getImgAny = async id => (await getImg(id).catch(() => null)) || (Cloud.on ? await Cloud.download(id).catch(() => null) : null);
 const urlCache = new Map();
 async function imgURL(id) { if (urlCache.has(id)) return urlCache.get(id); const b = await getImgAny(id); if (!b) return ''; const u = URL.createObjectURL(b); urlCache.set(id, u); return u; }
-async function hydrate(root = document) { for (const el of $$('[data-img]', root)) { const u = await imgURL(el.dataset.img); if (u) el.style.backgroundImage = `url("${u}")`; } }
+async function hydrate(root = document) { for (const el of $$('[data-img]', root)) { const u = await imgURL(el.dataset.img); if (u && !el.dataset.gok) el.style.backgroundImage = `url("${u}")`; } }
 function compress(file, max = 1600, q = .82) {
   return new Promise((res, rej) => {
     const img = new Image(); const u = URL.createObjectURL(file);
@@ -456,11 +456,17 @@ function renderList() {
   }
   if (!items.length) { $('#list').innerHTML = `<div class="empty"><h3>Nada con estos filtros</h3><p>Prueba a quitar alguno.</p></div>`; return; }
   $('#list').innerHTML = items.map(p => `<button class="card${p.id === selId ? ' sel' : ''}" data-id="${p.id}">
-    <div class="thumb" ${p.photos[0] ? `data-img="${p.photos[0]}"` : p.g?.placeId ? `data-gth="${esc(p.g.placeId)}"${gthCached(p.g.placeId) ? ` style="background-image:url('${esc(gthCached(p.g.placeId))}')"` : ''}` : ''}>${p.photos[0] || gthCached(p.g?.placeId) ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>
+    ${thumbHtml(p)}
     <div class="info"><h3><span>${esc(p.name)}</span>${p.fav ? ico.heart.replace('<svg', '<svg class="heart"') : ''}</h3>
     <div class="meta">${esc([p.barrio, p.precio ? '€'.repeat(p.precio) : '', p.rating ? '★ ' + p.rating : (p.g?.rating ? 'Google ' + p.g.rating : '')].filter(Boolean).join(' · ') || p.address)}</div>
     <div class="tags"><span class="tag ${p.estado === 'ido' ? 'd' : 'q'}">${p.estado === 'ido' ? 'He ido' : 'Quiero ir'}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
   hydrate($('#list')); gThumbs($('#list'));
+}
+/* miniatura de la lista: siempre la foto principal de Google; la propia solo si Google no tiene */
+function thumbHtml(p) {
+  const id = p.g?.placeId, gu = gthCached(id), own = p.photos[0];
+  const attrs = (id ? ` data-gth="${esc(id)}"` : '') + (gu ? ` data-gok="1" style="background-image:url('${esc(gu)}')"` : own ? ` data-img="${own}"` : '');
+  return `<div class="thumb"${attrs}>${gu || own ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>`;
 }
 /* miniatura de la lista: foto principal de Google (se guarda unos dias en el movil) */
 const GTH_KEY = 'mapetito.gfotos', GTH_MS = 5 * 864e5;
@@ -477,7 +483,7 @@ function gthPump() {
     const id = gthQ.shift(); gthRun++;
     gthFetch(id).then(u => {
       GTH[id] = { u, t: Date.now() }; try { localStorage.setItem(GTH_KEY, JSON.stringify(GTH)); } catch (e) {}
-      if (u) for (const el of $$(`[data-gth="${CSS.escape(id)}"]`)) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; }
+      if (u) for (const el of $$(`[data-gth="${CSS.escape(id)}"]`)) { el.dataset.gok = '1'; el.style.backgroundImage = `url("${u}")`; el.textContent = ''; }
     }).catch(e => console.warn('foto', e)).finally(() => { gthWait.delete(id); gthRun--; gthPump(); });
   }
 }
