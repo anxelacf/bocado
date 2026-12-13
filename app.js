@@ -94,6 +94,12 @@ function fixPlace(p) {
 S.places = S.places.map(fixPlace);
 /* app de iPhone: sin la barra de flechas / OK encima del teclado */
 try { window.Capacitor?.Plugins?.Keyboard?.setAccessoryBarVisible?.({ isVisible: false }); } catch (e) {}
+/* al escribir: mueve la pantalla para que el campo quede a la vista, encima del teclado */
+const fieldIn = el => !!el && !!el.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select') && !el.closest('.searchbox');
+function showField(el) { if (!fieldIn(el) || document.activeElement !== el) return; try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); } }
+document.addEventListener('focusin', e => { const el = e.target; if (!fieldIn(el)) return; setTimeout(() => showField(el), 350); setTimeout(() => showField(el), 700); });
+try { window.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardDidShow', () => setTimeout(() => showField(document.activeElement), 50)); } catch (e) {}
+window.visualViewport?.addEventListener('resize', () => showField(document.activeElement));
 
 /* ============ cuenta (Supabase) ============ */
 /* Cada sitio lleva «mod» (última edición) y los borrados dejan una marca en S.del,
