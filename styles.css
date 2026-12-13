@@ -552,3 +552,7 @@ body.kb .bs-body{padding-bottom:40vh}
 body.kb .sheet-card{padding-bottom:30vh}
 body.kb #pform .actions{padding-bottom:12px}
 .tag.f{background:rgba(194,65,93,.12);color:var(--fav)}
+/* campos para crear etiquetas (Otro plan…, Nueva lista…): del tamaño de una etiqueta */
+.addchip{align-items:center;gap:6px}
+.addchip .inp{width:auto;flex:0 1 190px;min-width:0;height:34px;min-height:34px;padding:0 13px;border-radius:999px;font-size:16px}
+.addchip .btn{min-height:34px!important;height:34px;padding:0 13px;font-size:14px;border-radius:999px}
