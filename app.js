@@ -44,8 +44,9 @@ const COL = { quiero: '#7a2f3d', ido: '#b89b62' };
 const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
 const MOMENTOS = ['Desayuno', 'Brunch', 'Comer / cenar', 'Merienda'];
 const PLANES = ['Amigos', 'Pareja', 'Ocasión especial', 'Con padres', 'Con niños', 'Trabajo'];
-const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día', 'Cena y copas'];
-const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas'], ['Cena y copas', 'Cena y copas']];
+const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día', 'Cena y copas', 'Vegetariano', 'Para ver deportes', 'Accesible', 'Parking gratis', 'Parking de pago', 'Aparcar en la calle', 'Aparcacoches'];
+const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas'], ['Cena y copas', 'Cena y copas'], ['Vegetariano', 'Vegetariano'], ['Para ver deportes', 'Para ver deportes'], ['Accesible', 'Accesible en silla de ruedas']];
+const PARKING = ['Parking gratis', 'Parking de pago', 'Aparcar en la calle', 'Aparcacoches'];
 const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los datos guardados
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
@@ -425,7 +426,8 @@ function renderFilters() {
     chipGroup('Mi valoración', 'rate', [5, 4, 3, 2, 1], n => '★'.repeat(n)),
     chipGroup('Precio', 'precio', [1, 2, 3, 4], n => '€'.repeat(n)),
     chipGroup('Tipo de comida', 'tipo', used('tipos')),
-    `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`
+    `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`,
+    `<div class="fgroup"><h4>Aparcamiento</h4><div class="checks">${PARKING.map(v => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${v}</button>`).join('')}</div></div>`
   ].join('');
   const k = filtered().length; $('#fapply').textContent = k ? `Ver ${k} ${k === 1 ? 'sitio' : 'sitios'}` : 'Ningún sitio';
   $('#fclear').disabled = !n;
@@ -628,10 +630,25 @@ const PRICE = { INEXPENSIVE: 1, MODERATE: 2, EXPENSIVE: 3, VERY_EXPENSIVE: 4 };
 const GFIELDS_MORE = ['hasOutdoorSeating', 'isReservable', 'allowsDogs', 'isGoodForGroups', 'servesBreakfast', 'servesBrunch', 'servesLunch', 'servesDinner', 'isGoodForChildren', 'reviews', 'googleMapsLinks'];
 const gCache = new Map(); // placeId -> datos completos de Google (fotos, reseñas…) de esta sesión
 /* etiquetas de Mapetito a partir de los datos de Google */
+const GFIELDS_MORE2 = ['servesVegetarianFood', 'isGoodForWatchingSports', 'accessibilityOptions', 'parkingOptions', 'types', 'primaryType'];
+/* tipo de Google -> tipo de comida de Mapetito */
+const GTIPO = { spanish_restaurant: 'Española', tapas_restaurant: 'Tapas', seafood_restaurant: 'Marisco', steak_house: 'Carne / brasa', barbecue_restaurant: 'Carne / brasa', italian_restaurant: 'Italiana', pizza_restaurant: 'Pizza', hamburger_restaurant: 'Hamburguesas', japanese_restaurant: 'Japonesa', sushi_restaurant: 'Japonesa', ramen_restaurant: 'Japonesa', chinese_restaurant: 'Asiática', thai_restaurant: 'Asiática', vietnamese_restaurant: 'Asiática', korean_restaurant: 'Asiática', asian_restaurant: 'Asiática', indonesian_restaurant: 'Asiática', mexican_restaurant: 'Mexicana', peruvian_restaurant: 'Peruana', indian_restaurant: 'India', vegetarian_restaurant: 'Vegetariana', vegan_restaurant: 'Vegetariana', brunch_restaurant: 'Brunch', breakfast_restaurant: 'Brunch', cafe: 'Cafetería', coffee_shop: 'Cafetería', bakery: 'Dulces', dessert_shop: 'Dulces', dessert_restaurant: 'Dulces', ice_cream_shop: 'Dulces', confectionery: 'Dulces', chocolate_shop: 'Dulces', cocktail_bar: 'Cócteles' };
+function gTipos(p) {
+  const out = []; for (const t of [p.primaryType, ...(p.types || [])]) if (GTIPO[t] && !out.includes(GTIPO[t])) out.push(GTIPO[t]);
+  if (!out.length) { const m = String(p.primaryTypeDisplayName || '').match(/^Restaurante (.+)$/i); if (m && !/^(familiar|de comida rápida)$/i.test(m[1])) out.push(m[1][0].toUpperCase() + m[1].slice(1)); }
+  return out;
+}
 function gTags(p) {
-  const on = k => p[k] === true;
+  const on = k => p[k] === true, ac = p.accessibilityOptions || {}, pk = p.parkingOptions || {}, o = (obj, ...ks) => ks.some(k => obj[k] === true);
   return {
-    extras: [on('hasOutdoorSeating') && 'Terraza', on('isReservable') && 'Admite reservas', on('allowsDogs') && 'Pet friendly', on('isGoodForGroups') && 'Para grupos'].filter(Boolean),
+    tipos: gTipos(p),
+    extras: [on('hasOutdoorSeating') && 'Terraza', on('isReservable') && 'Admite reservas', on('allowsDogs') && 'Pet friendly', on('isGoodForGroups') && 'Para grupos',
+      on('servesVegetarianFood') && 'Vegetariano', on('isGoodForWatchingSports') && 'Para ver deportes',
+      o(ac, 'hasWheelchairAccessibleEntrance', 'wheelchairAccessibleEntrance', 'hasWheelchairAccessibleSeating', 'wheelchairAccessibleSeating') && 'Accesible',
+      o(pk, 'hasFreeParkingLot', 'freeParkingLot', 'hasFreeGarageParking', 'freeGarageParking') && 'Parking gratis',
+      o(pk, 'hasPaidParkingLot', 'paidParkingLot', 'hasPaidGarageParking', 'paidGarageParking') && 'Parking de pago',
+      o(pk, 'hasFreeStreetParking', 'freeStreetParking', 'hasPaidStreetParking', 'paidStreetParking') && 'Aparcar en la calle',
+      o(pk, 'hasValetParking', 'valetParking') && 'Aparcacoches'].filter(Boolean),
     momentos: [on('servesBreakfast') && 'Desayuno', on('servesBrunch') && 'Brunch', (on('servesLunch') || on('servesDinner')) && 'Comer / cenar'].filter(Boolean),
     planes: [on('isGoodForChildren') && 'Con niños'].filter(Boolean),
   };
@@ -640,7 +657,8 @@ async function gDetails(id) {
   if (gCache.has(id)) return gCache.get(id);
   const { Place } = await google.maps.importLibrary('places');
   const p = new Place({ id, requestedLanguage: 'es' });
-  try { await p.fetchFields({ fields: [...GFIELDS_FULL, ...GFIELDS_MORE] }); } catch (e) { await p.fetchFields({ fields: GFIELDS_FULL }); }
+  try { await p.fetchFields({ fields: [...GFIELDS_FULL, ...GFIELDS_MORE, ...GFIELDS_MORE2] }); }
+  catch (e) { try { await p.fetchFields({ fields: [...GFIELDS_FULL, ...GFIELDS_MORE] }); } catch (e2) { await p.fetchFields({ fields: GFIELDS_FULL }); } }
   const comp = t => p.addressComponents?.find(c => c.types.includes(t))?.longText || '';
   const hours = p.regularOpeningHours;
   const d = {
@@ -1014,7 +1032,7 @@ function showExt(d, back) {
   leaveView(); UI.view = 'ext'; UI.ext = d; UI.back = back || null; UI.pid = null;
   if (selId) { selId = null; M.setMarkers(M.last); }
   const open = isOpenNow(d.g?.periods);
-  const tg = d.tags || {}, tagList = [...(tg.momentos || []), ...(tg.planes || []), ...(tg.extras || [])];
+  const tg = d.tags || {}, tagList = [...(tg.tipos || []), ...(tg.momentos || []), ...(tg.planes || []), ...(tg.extras || [])];
   const c = Object.assign({}, d, { gd: d.gid ? d : null });
   bsShow(headRow(esc(d.name), esc(d.type || (d.source === 'pin' ? 'Mantén pulsado el mapa para mover el punto' : '')), `<button class="icon-btn" data-ext="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-ext="save" aria-label="Guardar en Mapetito">${ico.bm}</button>`),
     `<div class="pad" style="display:grid;gap:12px;padding-top:4px">
@@ -1032,7 +1050,7 @@ bs.addEventListener('click', e => {
   if (e.target.closest('[data-ext="share"]')) return shareCtx();
   if (!e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
   let pre;
-  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
+  if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { tipos: d.tags.tipos, extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
   else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || '') };
   openForm(null, pre);
 });
@@ -1272,7 +1290,7 @@ function openDetail(id, back) {
   <div class="sec" style="padding-bottom:24px"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
   checkBooking(p.web);
-  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
+  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
 bs.addEventListener('click', async e => {
