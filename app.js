@@ -1283,7 +1283,7 @@ $('#sheetBody').addEventListener('input', e => { if (e.target.id === 'zq') { ZUI
 $('#sheetBody').addEventListener('change', e => {
   if (e.target.id === 'fwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); renderAll(); }
 });
-function openSheet(html) { $('#sheetBody').innerHTML = html; sheet.hidden = false; $('.sheet-card', sheet).scrollTop = 0; hydrate(sheet); }
+function openSheet(html, keep) { const c = $('.sheet-card', sheet), y = c.scrollTop; $('#sheetBody').innerHTML = html; sheet.hidden = false; c.scrollTop = keep ? y : 0; hydrate(sheet); }
 function closeSheet() { const wasF = !!$('#filters'); sheet.hidden = true; if (wasF && F.zona.size) setTimeout(() => { const r = zonaRings(F.zona); if (r) M.fitRings(r); }, 50); $('.sheet-card', sheet).classList.remove('tall'); $('#sheetBody').innerHTML = ''; }
 function openDlg(html) { $('#dlgBody').innerHTML = html; dlg.hidden = false; hydrate(dlg); }
 function closeDlg() { dlg.hidden = true; $('#dlgBody').innerHTML = ''; }
@@ -1452,7 +1452,7 @@ function tagPick(key, values, custom) {
 }
 function drawForm() {
   const g = gReady();
-  const locOk = D.lat != null;
+  const locOk = D.lat != null, keep = !!$('#pform');
   openSheet(`<form class="pad form" id="pform">
     <div class="row" style="justify-content:space-between"><h2>${D._new ? 'Nuevo sitio' : 'Editar sitio'}</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
     ${D._new ? `<div class="fl"><label for="fs">Busca el local ${g ? 'en Google Maps' : 'por nombre o dirección'}</label>
@@ -1477,7 +1477,7 @@ function drawForm() {
     <div class="two"><div class="fl"><label for="fw">Web</label><input class="inp" id="fw" value="${esc(D.web)}" inputmode="url"></div><div class="fl"><label for="fp">Teléfono</label><input class="inp" id="fp" value="${esc(D.phone)}" inputmode="tel"></div></div>
     ${D._new ? `<div class="fl"><span class="lbl">Fotos</span>${gal(D.photos, 'photos')}</div>` : ''}
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">${D._new ? 'Guardar sitio' : 'Guardar cambios'}</button></div>
-  </form>`);
+  </form>`, keep);
   const f = $('#pform');
   $('#fs')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
   $('#fg').addEventListener('change', () => { const r = parseGmapsUrl($('#fg').value); syncForm(); if (r.lat != null) { D.lat = r.lat; D.lng = r.lng; if (!D.name && r.name) D.name = r.name; fillReverse(); drawForm(); toast('Ubicación sacada del enlace'); } else if ($('#fg').value) toast('Ese enlace no trae coordenadas; marca el sitio en el mapa'); });
