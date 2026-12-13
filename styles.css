@@ -525,3 +525,19 @@ body.dragging .bs{transition:none}
 .imp-bar{height:8px;border-radius:4px;background:var(--bg2);overflow:hidden;margin-top:14px}
 .imp-bar i{display:block;height:100%;background:var(--tom);transition:width .3s}
 #impProg .muted{font-size:13.5px;margin-top:8px}
+/* editar sitio: botones sin recuadro, etiquetas propias borrables */
+#pform .actions{position:static;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;padding:14px 0 calc(6px + var(--sab))}
+#pform .fsub{margin:2px 0 0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.own{padding-right:6px}
+.chip .tgdel{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;border-radius:50%;font-size:11px;background:rgba(0,0,0,.08);color:inherit;opacity:.75}
+.chip.on .tgdel{background:rgba(255,255,255,.25)}
+/* ficha: borrar sitio, botón ajustado al texto */
+.sec .btn.danger{width:auto;display:flex;margin:4px auto 0;min-height:40px;padding:0 18px;font-size:15px;background:color-mix(in srgb,var(--bad) 10%,transparent)}
+/* recomendado por: desplegable de nombres */
+.sug{margin-top:6px;border:1px solid var(--line);border-radius:14px;background:var(--card);max-height:220px;overflow-y:auto}
+.sug button{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;border:0;background:none;padding:11px 14px;font-size:16px;color:var(--ink);border-bottom:1px solid var(--line)}
+.sug button:last-child{border-bottom:0}
+.sug button span{color:#d6249f;font-size:14px}
+.sug button i{margin-left:auto;font-style:normal;color:var(--mute);font-size:13px}
+.sug button.new{color:var(--tom);font-weight:600}
+.sug p{margin:0;padding:11px 14px}
