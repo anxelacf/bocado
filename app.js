@@ -858,7 +858,7 @@ async function fetchText(u) {
   const r = await fetch(u); return r.ok ? r.text() : '';
 }
 const BOOK_RE = /covermanager\.com|thefork\.|eltenedor\.|opentable\.|resy\.com|sevenrooms\.com|exploretock\.com|bookatable\.|restoo\.|tablein\.|quandoo\.|resdiary\.com|meitre\.|mesa247|tableo\.|guestonline\.|zenchef\.|dish\.co|reservas\.|\/reservas?\b|\/booking\b|\/book\b/i;
-const SITE_KEY = 'mapetito.webs';
+const SITE_KEY = 'mapetito.webs2';
 const siteMem = (() => { try { return JSON.parse(localStorage.getItem(SITE_KEY) || '{}'); } catch (e) { return {}; } })();
 const sitePending = new Map();
 /* busca en la web del local el enlace de reservas y el de la carta (se guarda una semana) */
@@ -871,7 +871,8 @@ function siteInfo(web) {
     try {
       const html = await fetchText(web); const doc = new DOMParser().parseFromString(html, 'text/html');
       const abs = h => { try { return new URL(h, web).href; } catch (e) { return ''; } };
-      let bookTxt = '', menuTxt = '', menuPdf = '';
+      let bookTxt = '', menuTxt = '', menuPdf = ''; out.menuImgs = [];
+      for (const im of doc.querySelectorAll('img')) { const src = im.getAttribute('data-src') || im.getAttribute('src') || ''; const u = abs(src); if (/^https?:/.test(u) && /carta|menu/i.test(src + ' ' + (im.alt || '')) && !/logo|icon/i.test(src) && out.menuImgs.length < 10 && !out.menuImgs.includes(u)) out.menuImgs.push(u); }
       for (const el of doc.querySelectorAll('iframe[src],script[src]')) { const u = abs(el.getAttribute('src')); if (/covermanager\.com\/reserv|thefork|opentable|sevenrooms|resy\.com|zenchef/.test(u) && el.tagName === 'IFRAME') { out.book ||= u; } }
       for (const a of doc.querySelectorAll('a[href]')) {
         const u = abs(a.getAttribute('href')); if (!/^https?:/.test(u)) continue;
@@ -906,7 +907,8 @@ function actionsHtml(c) {
       ${c.phone ? `<a class="lnk" href="tel:${esc(c.phone.replace(/\s/g, ''))}">${ico.phone}<span>Llamar</span></a>` : ''}
       <a class="lnk ig" href="${esc(ig ? 'https://instagram.com/' + ig : igSearch(c))}" target="_blank" rel="noopener">${ico.ig}<span>Instagram</span></a>
     </div>
-    <div class="pills" id="pills">${canBook ? `<button class="pill pri" data-pa="book">${ico.cal}Reservar</button>` : ''}<button class="pill" data-pa="menu">${ico.menu}Carta</button>${reviews ? `<button class="pill" data-pa="reviews">${ico.star}Reseñas</button>` : ''}</div>`;
+    <div class="pills" id="pills">${canBook ? `<button class="pill pri" data-pa="book">${ico.cal}Reservar</button>` : ''}<button class="pill" data-pa="menu">${ico.menu}Carta</button>${reviews ? `<button class="pill" data-pa="reviews">${ico.star}Reseñas</button>` : ''}</div>
+    <div class="embed" id="embed"></div>`;
 }
 /* después de pintar la ficha: mira en la web si hay reservas para enseñar el botón */
 function checkBooking(web) {
@@ -918,10 +920,40 @@ async function pillAction(kind) {
   const c = ctxNow(); if (!c) return;
   const gUri = c.g?.uri || (c.g?.placeId ? `https://www.google.com/maps/place/?q=place_id:${c.g.placeId}` : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([c.name, c.address].filter(Boolean).join(', ')));
   if (kind === 'reviews') return openReviews(c, gUri);
+  const box = $('#embed', bs); if (!box) return;
+  if (box.dataset.kind === kind) { box.innerHTML = ''; box.dataset.kind = ''; return; }
+  box.dataset.kind = kind; box.innerHTML = '<p class="muted emb-load">Cargando…</p>'; box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const info = c.web ? await siteInfo(c.web) : {};
-  if (kind === 'book') return openURL(info.book || gUri);
-  if (kind === 'menu') { if (info.menu) return openURL(info.menu); toast('No encuentro la carta en su web: te abro sus fotos en Google'); return openURL(c.gd?.links?.photos || gUri); }
+  if (box.dataset.kind !== kind) return;
+  if (kind === 'book') {
+    if (!info.book) { box.innerHTML = ''; box.dataset.kind = ''; toast('Este sitio reserva por Google: te lo abro ahí'); return openURL(gUri); }
+    return embedURL(box, 'Reservar', info.book);
+  }
+  if (kind === 'menu') {
+    if (info.menu) return embedURL(box, 'Carta', info.menu);
+    if (info.menuImgs?.length) { box.innerHTML = embHead('Carta', c.web) + `<div class="gal emb-gal">${info.menuImgs.map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver carta"></button>`).join('')}</div>`; return; }
+    box.innerHTML = ''; box.dataset.kind = ''; toast('No encuentro la carta en su web: te abro sus fotos en Google'); return openURL(c.gd?.links?.photos || gUri);
+  }
 }
+const embHead = (t, u) => `<div class="emb-h"><h3>${t}</h3><a class="mini" href="${esc(u)}" target="_blank" rel="noopener">Abrir en grande</a><button class="mini" data-embclose>Cerrar</button></div>`;
+/* mete la reserva o la carta dentro de la ficha; si la web no se deja meter, la abre dentro de la app */
+async function embedURL(box, title, u) {
+  let src = u, pdf = /\.pdf(\?|$)/i.test(u);
+  const H = window.Capacitor?.Plugins?.CapacitorHttp;
+  if (H && native()) {
+    try {
+      const r = await H.request({ url: u, method: 'GET', responseType: 'blob', headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } });
+      const h = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+      pdf = pdf || /pdf/i.test(h['content-type'] || '');
+      if (pdf && typeof r.data === 'string') { const bin = atob(r.data), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); src = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' })); }
+      else { const xfo = h['x-frame-options'] || '', fa = (h['content-security-policy'] || '').match(/frame-ancestors([^;]*)/i)?.[1] || '';
+        if (/deny|sameorigin/i.test(xfo) || (fa && !/\*/.test(fa))) { box.innerHTML = ''; box.dataset.kind = ''; return openURL(u); } }
+    } catch (e) {}
+  }
+  if (!$('#embed', bs) || box.dataset.kind === '') return;
+  box.innerHTML = embHead(title, u) + `<iframe class="emb-frame${pdf ? ' pdf' : ''}" src="${esc(src)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allow="payment"></iframe>`;
+}
+bs.addEventListener('click', e => { if (!e.target.closest('[data-embclose]')) return; const box = $('#embed', bs); if (box) { box.innerHTML = ''; box.dataset.kind = ''; } });
 const RV = { stars: 0 };
 function openReviews(c, gUri) {
   RV.stars = 0; RV.c = c; RV.uri = c.gd?.links?.reviews || gUri;
