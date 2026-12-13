@@ -41,7 +41,7 @@ const PIN = (c, fav, big) => `<div class="pin${big ? ' big' : ''}" style="--c:${
 const COL = { quiero: '#7a2f3d', ido: '#b89b62' };
 
 /* ============ datos ============ */
-const TIPOS = ['Tapas', 'Española', 'Gallega', 'Marisco', 'Carne / brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India', 'Vegetariana', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles'];
+const TIPOS = ['Española', 'Gallega', 'Marisco', 'Carne', 'Brasa', 'Italiana', 'Pizza', 'Hamburguesas', 'Japonesa', 'Asiática', 'Mexicana', 'Peruana', 'India'];
 const MOMENTOS = ['Desayuno', 'Brunch', 'Comer / cenar', 'Merienda'];
 const PLANES = ['Amigos', 'Pareja', 'Ocasión especial', 'Con padres', 'Con niños', 'Trabajo'];
 const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Admite reservas', 'Para grupos', 'Vistas', 'Menú del día', 'Cena y copas', 'Vegetariano', 'Para ver deportes', 'Accesible', 'Parking gratis', 'Parking de pago', 'Aparcar en la calle', 'Aparcacoches'];
@@ -51,6 +51,13 @@ const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los dat
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.places.forEach(p => { const i = p.extras?.indexOf('Sobremesa'); if (i >= 0) p.extras[i] = 'Cena y copas'; }); // nombre antiguo
+/* tipos de cocina antiguos (dic. 2026): «Carne / brasa» se separa; brunch y vegetariana pasan a momento y extra; el resto se quita */
+S.places.forEach(p => { if (!p.tipos?.some(t => ['Carne / brasa', 'Tapas', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles', 'Vegetariana'].includes(t))) return;
+  const add = (k, v) => { p[k] = p[k] || []; if (!p[k].includes(v)) p[k].push(v); };
+  if (p.tipos.includes('Carne / brasa')) { add('tipos', 'Carne'); add('tipos', 'Brasa'); }
+  if (p.tipos.includes('Brunch')) add('momentos', 'Brunch');
+  if (p.tipos.includes('Vegetariana')) add('extras', 'Vegetariano');
+  p.tipos = p.tipos.filter(t => !['Carne / brasa', 'Tapas', 'Brunch', 'Cafetería', 'Dulces', 'Cócteles', 'Vegetariana'].includes(t)); });
 const save = () => { const ch = track(); try { localStorage.setItem(LSK, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar: almacenamiento lleno'); } if (ch) Cloud.queue(); };
 try { navigator.storage?.persist?.(); } catch (e) {}
 
@@ -632,10 +639,10 @@ const gCache = new Map(); // placeId -> datos completos de Google (fotos, reseñ
 /* etiquetas de Mapetito a partir de los datos de Google */
 const GFIELDS_MORE2 = ['servesVegetarianFood', 'isGoodForWatchingSports', 'accessibilityOptions', 'parkingOptions', 'types', 'primaryType'];
 /* tipo de Google -> tipo de comida de Mapetito */
-const GTIPO = { spanish_restaurant: 'Española', tapas_restaurant: 'Tapas', seafood_restaurant: 'Marisco', steak_house: 'Carne / brasa', barbecue_restaurant: 'Carne / brasa', italian_restaurant: 'Italiana', pizza_restaurant: 'Pizza', hamburger_restaurant: 'Hamburguesas', japanese_restaurant: 'Japonesa', sushi_restaurant: 'Japonesa', ramen_restaurant: 'Japonesa', chinese_restaurant: 'Asiática', thai_restaurant: 'Asiática', vietnamese_restaurant: 'Asiática', korean_restaurant: 'Asiática', asian_restaurant: 'Asiática', indonesian_restaurant: 'Asiática', mexican_restaurant: 'Mexicana', peruvian_restaurant: 'Peruana', indian_restaurant: 'India', vegetarian_restaurant: 'Vegetariana', vegan_restaurant: 'Vegetariana', brunch_restaurant: 'Brunch', breakfast_restaurant: 'Brunch', cafe: 'Cafetería', coffee_shop: 'Cafetería', bakery: 'Dulces', dessert_shop: 'Dulces', dessert_restaurant: 'Dulces', ice_cream_shop: 'Dulces', confectionery: 'Dulces', chocolate_shop: 'Dulces', cocktail_bar: 'Cócteles' };
+const GTIPO = { spanish_restaurant: 'Española', seafood_restaurant: 'Marisco', steak_house: 'Carne', barbecue_restaurant: 'Brasa', italian_restaurant: 'Italiana', pizza_restaurant: 'Pizza', hamburger_restaurant: 'Hamburguesas', japanese_restaurant: 'Japonesa', sushi_restaurant: 'Japonesa', ramen_restaurant: 'Japonesa', chinese_restaurant: 'Asiática', thai_restaurant: 'Asiática', vietnamese_restaurant: 'Asiática', korean_restaurant: 'Asiática', asian_restaurant: 'Asiática', indonesian_restaurant: 'Asiática', mexican_restaurant: 'Mexicana', peruvian_restaurant: 'Peruana', indian_restaurant: 'India' };
 function gTipos(p) {
   const out = []; for (const t of [p.primaryType, ...(p.types || [])]) if (GTIPO[t] && !out.includes(GTIPO[t])) out.push(GTIPO[t]);
-  if (!out.length) { const m = String(p.primaryTypeDisplayName || '').match(/^Restaurante (.+)$/i); if (m && !/^(familiar|de comida rápida)$/i.test(m[1])) out.push(m[1][0].toUpperCase() + m[1].slice(1)); }
+  if (!out.length) { const m = String(p.primaryTypeDisplayName || '').match(/^Restaurante (.+)$/i); if (m && !/^(familiar|de comida rápida|vegetariano|vegano|de tapas|de brunch|de desayunos)$/i.test(m[1])) out.push(m[1][0].toUpperCase() + m[1].slice(1)); }
   return out;
 }
 function gTags(p) {
@@ -702,7 +709,7 @@ const CATS = [
   { k: 'dulce', label: 'Pastelerías', one: 'Pastelería', g: { q: 'pastelerías', t: 'bakery' }, osm: ['nwr["shop"~"^(bakery|pastry|confectionery)$"]'] },
   { k: 'helado', label: 'Heladerías', one: 'Heladería', g: { q: 'heladerías', t: 'ice_cream_shop' }, osm: ['nwr["amenity"="ice_cream"]'] },
 ].map(c => Object.assign(c, { ico: CICO[c.k] }));
-const CUIS = { spanish: 'Española', tapas: 'Tapas', italian: 'Italiana', pizza: 'Pizza', burger: 'Hamburguesas', japanese: 'Japonesa', sushi: 'Japonesa', chinese: 'China', asian: 'Asiática', mexican: 'Mexicana', peruvian: 'Peruana', indian: 'India', vegetarian: 'Vegetariana', vegan: 'Vegana', seafood: 'Marisco', regional: 'Regional', coffee_shop: 'Cafetería', breakfast: 'Desayunos', brunch: 'Brunch', ice_cream: 'Helados', cake: 'Dulces', kebab: 'Kebab', steak_house: 'Carne / brasa', mediterranean: 'Mediterránea' };
+const CUIS = { spanish: 'Española', italian: 'Italiana', pizza: 'Pizza', burger: 'Hamburguesas', japanese: 'Japonesa', sushi: 'Japonesa', chinese: 'China', asian: 'Asiática', mexican: 'Mexicana', peruvian: 'Peruana', indian: 'India', seafood: 'Marisco', regional: 'Regional', kebab: 'Kebab', steak_house: 'Carne', barbecue: 'Brasa', mediterranean: 'Mediterránea' };
 async function osmCat(c) {
   const [w, n, e, s] = M.bounds(); const bb = `${s},${w},${n},${e}`;
   const q = `[out:json][timeout:20];(${c.osm.map(x => `${x}["name"](${bb});`).join('')});out center 80;`;
@@ -1241,7 +1248,7 @@ $('#sheetBody').addEventListener('change', e => {
   if (e.target.id === 'fwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); renderAll(); }
 });
 function openSheet(html) { $('#sheetBody').innerHTML = html; sheet.hidden = false; $('.sheet-card', sheet).scrollTop = 0; hydrate(sheet); }
-function closeSheet() { sheet.hidden = true; $('.sheet-card', sheet).classList.remove('tall'); $('#sheetBody').innerHTML = ''; }
+function closeSheet() { const wasF = !!$('#filters'); sheet.hidden = true; if (wasF && F.zona.size) setTimeout(() => { const r = zonaRings(F.zona); if (r) M.fitRings(r); }, 50); $('.sheet-card', sheet).classList.remove('tall'); $('#sheetBody').innerHTML = ''; }
 function openDlg(html) { $('#dlgBody').innerHTML = html; dlg.hidden = false; hydrate(dlg); }
 function closeDlg() { dlg.hidden = true; $('#dlgBody').innerHTML = ''; }
 function ask(text, okLabel = 'Borrar') { return new Promise(res => { openDlg(`<div class="pad"><h3 style="font-size:20px;margin-bottom:8px">${esc(text)}</h3><p class="muted">No se puede deshacer.</p><div class="actions"><button class="btn ghost" data-a="no">Cancelar</button><button class="btn pri" data-a="yes">${esc(okLabel)}</button></div></div>`);
