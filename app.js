@@ -877,31 +877,53 @@ async function fetchText(u) {
   const r = await fetch(u); return r.ok ? r.text() : '';
 }
 const BOOK_RE = /covermanager\.com|thefork\.|eltenedor\.|opentable\.|resy\.com|sevenrooms\.com|exploretock\.com|bookatable\.|restoo\.|tablein\.|quandoo\.|resdiary\.com|meitre\.|mesa247|tableo\.|guestonline\.|zenchef\.|dish\.co|reservas\.|\/reservas?\b|\/booking\b|\/book\b/i;
-const SITE_KEY = 'mapetito.webs2';
+const SITE_KEY = 'mapetito.webs3';
 const siteMem = (() => { try { return JSON.parse(localStorage.getItem(SITE_KEY) || '{}'); } catch (e) { return {}; } })();
 const sitePending = new Map();
 /* busca en la web del local el enlace de reservas y el de la carta (se guarda una semana) */
+const PROV_RE = /covermanager|thefork|eltenedor|opentable|resy\.com|sevenrooms|exploretock|bookatable|restoo|tablein|quandoo|resdiary|meitre|zenchef|tableo|guestonline/i;
+/* lee una página de la web y apunta enlaces de reservas, carta y páginas internas que merezca la pena abrir */
+function scanPage(html, base) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'), host = new URL(base).host;
+  const abs = h => { try { return new URL(h, base).href.split('#')[0]; } catch (e) { return ''; } };
+  const r = { book: '', bookTxt: '', menuPdf: '', menuTxt: '', imgs: [], pages: [] };
+  for (const im of doc.querySelectorAll('img')) { const src = im.getAttribute('data-src') || im.getAttribute('src') || ''; const u = abs(src); if (/^https?:/.test(u) && /carta|menu/i.test(src + ' ' + (im.alt || '')) && !/logo|icon/i.test(src) && r.imgs.length < 10 && !r.imgs.includes(u)) r.imgs.push(u); }
+  for (const el of doc.querySelectorAll('iframe[src]')) { const u = abs(el.getAttribute('src')); if (PROV_RE.test(u)) r.book ||= u; else if (/\.pdf(\?|$)/i.test(u)) r.menuPdf ||= u; }
+  for (const a of doc.querySelectorAll('a[href]')) {
+    const u = abs(a.getAttribute('href')); if (!/^https?:/.test(u)) continue;
+    const txt = norm([a.textContent, a.title, a.getAttribute('aria-label')].join(' ')).trim(), path = norm(decodeURIComponent(new URL(u).pathname));
+    const pdf = /\.pdf(\?|$)/i.test(u), inner = new URL(u).host === host;
+    if (!r.book && PROV_RE.test(u)) r.book = u;
+    const isBook = /reserv|book a table|book now|booking/.test(txt) || /reserv|booking/.test(path);
+    const isMenu = /\bcarta\b|\bcartas\b|\bmenu\b|\bmenus\b|nuestra carta|la carta|food|bebidas|gastronomia|platos/.test(txt) || /carta|menu|gastronomia/.test(path);
+    if (isBook && !r.bookTxt && BOOK_RE.test(u + ' /reservas')) r.bookTxt = u;
+    if (isMenu) { if (pdf) r.menuPdf ||= u; else r.menuTxt ||= u; } else if (pdf && /carta|menu/i.test(u)) r.menuPdf ||= u;
+    if (inner && !pdf && u !== base && (isBook || isMenu) && !r.pages.some(p => p.u === u) && r.pages.length < 6) r.pages.push({ u, kind: isMenu ? 'menu' : 'book' });
+  }
+  return r;
+}
+/* busca en la web del local (portada y páginas de carta y reservas de su menú) el enlace de reservas y la carta; se guarda una semana */
 function siteInfo(web) {
   if (!web) return Promise.resolve({});
   const c = siteMem[web]; if (c && Date.now() - c.t < 7 * 864e5) return Promise.resolve(c);
   if (sitePending.has(web)) return sitePending.get(web);
   const pr = (async () => {
-    let out = { t: Date.now(), book: '', menu: '' };
+    let out = { t: Date.now(), book: '', menu: '', menuImgs: [] };
     try {
-      const html = await fetchText(web); const doc = new DOMParser().parseFromString(html, 'text/html');
-      const abs = h => { try { return new URL(h, web).href; } catch (e) { return ''; } };
-      let bookTxt = '', menuTxt = '', menuPdf = ''; out.menuImgs = [];
-      for (const im of doc.querySelectorAll('img')) { const src = im.getAttribute('data-src') || im.getAttribute('src') || ''; const u = abs(src); if (/^https?:/.test(u) && /carta|menu/i.test(src + ' ' + (im.alt || '')) && !/logo|icon/i.test(src) && out.menuImgs.length < 10 && !out.menuImgs.includes(u)) out.menuImgs.push(u); }
-      for (const el of doc.querySelectorAll('iframe[src],script[src]')) { const u = abs(el.getAttribute('src')); if (/covermanager\.com\/reserv|thefork|opentable|sevenrooms|resy\.com|zenchef/.test(u) && el.tagName === 'IFRAME') { out.book ||= u; } }
-      for (const a of doc.querySelectorAll('a[href]')) {
-        const u = abs(a.getAttribute('href')); if (!/^https?:/.test(u)) continue;
-        const txt = norm([a.textContent, a.title, a.getAttribute('aria-label')].join(' ')).trim();
-        if (!out.book && /covermanager|thefork|eltenedor|opentable|resy\.com|sevenrooms|exploretock|bookatable|restoo|tablein|quandoo|resdiary|meitre|zenchef|tableo|guestonline/i.test(u)) out.book = u;
-        if (!bookTxt && /reserv|book a table|book now|booking/.test(txt) && BOOK_RE.test(u + ' /reservas')) bookTxt = u;
-        if (/\bcarta\b|\bmenu\b|\bmenus\b|nuestra carta|la carta|food|bebidas/.test(txt)) { if (/\.pdf(\?|$)/i.test(u)) menuPdf ||= u; else menuTxt ||= u; }
-        else if (/carta|menu/i.test(u) && /\.pdf(\?|$)/i.test(u)) menuPdf ||= u;
+      const home = scanPage(await fetchText(web), web);
+      let book = home.book, menuPdf = home.menuPdf, imgs = home.imgs;
+      /* segundo nivel: abre hasta 4 páginas internas de carta o reservas */
+      const todo = home.pages.filter(p => (p.kind === 'book' && !book) || (p.kind === 'menu' && !menuPdf)).slice(0, 4);
+      const subs = await Promise.all(todo.map(p => fetchText(p.u).then(h => Object.assign(scanPage(h, p.u), { from: p })).catch(() => null)));
+      let menuPage = '', bookPage = '';
+      for (const sp of subs.filter(Boolean)) {
+        book ||= sp.book; menuPdf ||= sp.menuPdf;
+        if (sp.from.kind === 'menu') { menuPage ||= sp.from.u; if (!imgs.length) imgs = sp.imgs; }
+        if (sp.from.kind === 'book') bookPage ||= sp.from.u;
       }
-      out.book ||= bookTxt; out.menu = menuPdf || menuTxt;
+      out.book = book || home.bookTxt || bookPage;
+      out.menu = menuPdf || menuPage || home.menuTxt;
+      out.menuImgs = imgs;
     } catch (e) { out.err = 1; out.t = Date.now() - 6.9 * 864e5; }
     siteMem[web] = out; try { localStorage.setItem(SITE_KEY, JSON.stringify(siteMem)); } catch (e) {}
     sitePending.delete(web); return out;
