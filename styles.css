@@ -546,3 +546,8 @@ body.dragging .bs{transition:none}
 /* iPhone: nunca hacer zoom al escribir (necesita letra de 16px o más) */
 @supports (-webkit-touch-callout:none){input,textarea,select{font-size:max(16px,1em)!important}}
 .addchip .inp{font-size:16px}
+/* con el teclado abierto: sin menú de abajo y con hueco para poder subir hasta el final */
+body.kb #tabbar{display:none}
+body.kb .bs-body{padding-bottom:40vh}
+body.kb .sheet-card{padding-bottom:30vh}
+body.kb #pform .actions{padding-bottom:12px}
