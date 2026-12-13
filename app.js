@@ -1142,8 +1142,8 @@ bs.addEventListener('click', e => {
   if (!e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
   let pre;
   if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { locales: d.tags.locales || [], gLoc: 1, tipos: d.tags.tipos, extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
-  if (!pre.locales?.length && UI.res?.cat) pre.locales = [UI.res.cat.one];
   else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || '') };
+  if (!pre.locales?.length && UI.res?.cat) pre.locales = [UI.res.cat.one];
   openForm(null, pre);
 });
 async function previewG(placeId, back) {
