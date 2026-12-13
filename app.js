@@ -425,9 +425,9 @@ function renderFilters() {
     chipGroup('Momento', 'momento', MOMENTOS),
     chipGroup('Mi valoración', 'rate', [5, 4, 3, 2, 1], n => '★'.repeat(n)),
     chipGroup('Precio', 'precio', [1, 2, 3, 4], n => '€'.repeat(n)),
-    chipGroup('Tipo de comida', 'tipo', used('tipos')),
-    `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`,
-    `<div class="fgroup"><h4>Aparcamiento</h4><div class="checks">${PARKING.map(v => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${v}</button>`).join('')}</div></div>`
+    chipGroup('Tipo de cocina', 'tipo', allTipos()),
+    `<div class="fgroup"><h4>Aparcamiento</h4><div class="checks">${PARKING.map(v => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${v}</button>`).join('')}</div></div>`,
+    `<div class="fgroup"><h4>Más</h4><div class="checks">${CHECKS.map(([v, l]) => `<button class="check${F.extras.has(v) ? ' on' : ''}" data-f="extras" data-v="${esc(v)}"><i></i>${l}</button>`).join('')}</div></div>`
   ].join('');
   const k = filtered().length; $('#fapply').textContent = k ? `Ver ${k} ${k === 1 ? 'sitio' : 'sitios'}` : 'Ningún sitio';
   $('#fclear').disabled = !n;
