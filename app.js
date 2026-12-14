@@ -100,7 +100,7 @@ function fixPlace(p) {
 }
 S.places = S.places.map(fixPlace);
 /* app de iPhone: sin la barra de flechas / OK encima del teclado */
-try { window.Capacitor?.Plugins?.Keyboard?.setAccessoryBarVisible?.({ isVisible: false }); } catch (e) {}
+try { if (window.Capacitor?.getPlatform?.() === 'ios') window.Capacitor.Plugins.Keyboard?.setAccessoryBarVisible?.({ isVisible: false })?.catch?.(() => {}); } catch (e) {}
 /* al escribir: mueve la pantalla para que el campo quede a la vista, encima del teclado */
 const fieldIn = el => !!el && !!el.matches?.('textarea,input:not([type]),input[type=text],input[type=search],input[type=email],input[type=url],input[type=tel],input[type=number],input[type=password]') && !el.closest('.searchbox');
 function showField(el) { if (!fieldIn(el) || document.activeElement !== el) return; try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); } }
@@ -1396,6 +1396,14 @@ function openDlg(html) { $('#dlgBody').innerHTML = html; dlg.hidden = false; hyd
 function closeDlg() { dlg.hidden = true; $('#dlgBody').innerHTML = ''; }
 function ask(text, okLabel = 'Borrar') { return new Promise(res => { openDlg(`<div class="pad"><h3 style="font-size:20px;margin-bottom:8px">${esc(text)}</h3><p class="muted">No se puede deshacer.</p><div class="actions"><button class="btn ghost" data-a="no">Cancelar</button><button class="btn pri" data-a="yes">${esc(okLabel)}</button></div></div>`);
   $('#dlgBody').onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a) { $('#dlgBody').onclick = null; closeDlg(); res(a === 'yes'); } }; }); }
+/* Android: el botón o gesto «atrás» cierra lo que esté abierto; si no hay nada, deja la app en segundo plano */
+try { window.Capacitor?.Plugins?.App?.addListener?.('backButton', () => {
+  if (!dlg.hidden) { if (!dlg.dataset.locked) closeDlg(); return; }
+  if (!sheet.hidden) return void closeSheet();
+  const a = document.activeElement; if (a && a.matches?.('input,textarea')) return void a.blur();
+  if (UI.view && UI.state !== 'hidden') return void bsClose();
+  window.Capacitor.Plugins.App.minimizeApp?.();
+}); } catch (e) {}
 let tt; function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(tt); tt = setTimeout(() => el.hidden = true, 3200); }
 sheet.addEventListener('click', e => { if (e.target.closest('[data-close]') && !e.target.closest('#vform,#rform')) closeSheet(); });
 dlg.addEventListener('click', e => { if (e.target.closest('[data-close]') && !dlg.dataset.locked) closeDlg(); });
