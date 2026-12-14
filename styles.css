@@ -570,3 +570,4 @@ body.kb #pform .actions{padding-bottom:12px}
 /* todas las X de cerrar iguales que la de la ficha */
 .sheet .icon-btn[data-close],.dlg .icon-btn[data-close],.fs-head .icon-btn{width:38px;height:38px;background:var(--bg2);flex:none}
 .sheet-card{transition:transform .25s var(--spring)}
+.favbtn svg{width:20px;height:20px;overflow:visible}
