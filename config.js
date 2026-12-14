@@ -8,5 +8,5 @@ window.MAPETITO_CLOUD = {
   appRedirect: 'mapetito://login',  // vuelta a la app tras entrar con Google
   shareUrl: 'https://anxelacf.github.io/bocado/',  // enlace al compartir un sitio
   appStoreUrl: '',  // poner aquí el enlace de la App Store cuando esté publicada
-  gmapsKey: '',  // clave de Google Maps para todos (restringida a Mapetito en Google Cloud)
+  gmapsKey: 'AIzaSyCWjsdf4-b_xYdVGXPNooNtp9MhKu8FD1s',  // clave de Google Maps para todos (restringida a Mapetito en Google Cloud)
 };
