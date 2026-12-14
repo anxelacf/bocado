@@ -856,7 +856,7 @@ function bsClose() {
   if (selId) { selId = null; M.setMarkers(M.last); }
   setTab('explore');
 }
-const headRow = (title, sub, btns = '') => `<div class="bs-row">${UI.back ? `<button class="icon-btn" data-bs="back" aria-label="Volver">${ico.back}</button>` : ''}<div class="peek"><h2>${title}</h2>${sub ? `<div class="meta">${sub}</div>` : ''}</div>${btns}<button class="icon-btn" data-bs="close" aria-label="Cerrar">${ico.x}</button></div>`;
+const headRow = (title, sub, btns = '') => `<div class="bs-row"><div class="peek"><h2>${title}</h2>${sub ? `<div class="meta">${sub}</div>` : ''}</div>${btns}<button class="icon-btn" data-bs="close" aria-label="Cerrar">${ico.x}</button></div>`;
 /* la vista que hay ahora en la hoja, para volver a ella con la flecha */
 function backFor() { const v = UI.view; if (v === 'saved') return () => showSaved(UI.state); if (v === 'results') return () => showResults(UI.state); if (v === 'today') return () => showToday(true); if (v === 'place' || v === 'ext') return UI.back; return null; }
 function leaveView() { if (UI.view !== 'ext') M.clearTemp(); if (UI.view === 'place' && selId) { selId = null; } }
