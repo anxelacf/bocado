@@ -1801,36 +1801,34 @@ function openImport() {
   $('#impf').onchange = async e => {
     const fs = [...e.target.files]; if (!fs.length) return; $('#impBox').innerHTML = '<p class="muted">Leyendo…</p>';
     try { const all = []; for (const f of fs) { if (/\.zip$/i.test(f.name) || f.type.includes('zip')) all.push(...await unzip(f)); else all.push({ name: f.name, text: await f.text() }); }
-      IMP.items = takeoutItems(all); } catch (err) { $('#impBox').innerHTML = `<p class="muted">No he podido leer el archivo: ${esc(err.message || err)}</p>`; return; }
+      IMP.items = takeoutItems(all); IMP.sel = null; } catch (err) { $('#impBox').innerHTML = `<p class="muted">No he podido leer el archivo: ${esc(err.message || err)}</p>`; return; }
     renderImport();
   };
 }
 function renderImport() {
   const it = IMP.items, have = it.filter(x => S.places.some(p => norm(p.name) === norm(x.name) && (x.lat == null || p.lat == null || near(p, x, 150)))).length;
-  const withC = it.filter(x => x.lat != null), inside = withC.filter(x => inM30(x.lat, x.lng)).length, noC = it.length - withC.length;
-  const lists = [...new Set(it.map(x => x.list))];
   if (!it.length) { $('#impBox').innerHTML = '<p class="muted">No encuentro sitios guardados en ese archivo. Asegúrate de exportar «Guardado» y «Maps (tus sitios)».</p>'; return; }
-  $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'} (${lists.map(esc).join(', ')}).
-      ${withC.length ? `<br>${inside} de los ${withC.length} con ubicación están dentro de la M-30.` : ''}${noC ? `<br>${noC} vienen solo con el nombre y el enlace, porque Google no incluye las coordenadas en las listas. Los localizo uno a uno al importar y, si marcas «Solo dentro de la M-30», solo meto los que estén dentro.` : ''}${have ? `<br>${have} ya los tienes y no se repiten.` : ''}</div>
-    <button class="check on" id="impM30"><i></i>Solo dentro de la M-30</button>
+  const cnt = {}; for (const x of it) cnt[x.list] = (cnt[x.list] || 0) + 1;
+  const lists = Object.keys(cnt); if (!IMP.sel) IMP.sel = new Set(lists);
+  $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'}.${have ? ` ${have} ya los tienes y no se repiten.` : ''}</div>
+    <div class="fl"><span class="lbl">Qué listas importar</span><div class="imp-lists">${lists.map(l => `<button type="button" class="check${IMP.sel.has(l) ? ' on' : ''}" data-il="${esc(l)}"><i></i><span>${esc(l)}</span><em>${cnt[l]}</em></button>`).join('')}</div></div>
     <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
-    <button class="btn pri" id="impGo">Importar</button><div id="impProg"></div>`;
-  $('#impM30').onclick = e => e.currentTarget.classList.toggle('on');
+    <button class="btn pri" id="impGo"${IMP.sel.size ? '' : ' disabled'}>Importar</button><div id="impProg"></div>`;
+  $$('[data-il]').forEach(b => b.onclick = () => { const l = b.dataset.il; if (IMP.sel.has(l)) IMP.sel.delete(l); else IMP.sel.add(l); b.classList.toggle('on', IMP.sel.has(l)); $('#impGo').disabled = !IMP.sel.size; });
   $('#impN').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; $$('#impN button').forEach(x => x.classList.toggle('on', x === b)); };
-  $('#impGo').onclick = () => runImport(+$('#impN .on').dataset.n || Infinity, $('#impM30').classList.contains('on'));
+  $('#impGo').onclick = () => runImport(+$('#impN .on').dataset.n || Infinity);
 }
-async function runImport(max, onlyM30) {
+async function runImport(max) {
   if (IMP.running) { IMP.stop = true; return; }
-  IMP.running = true; IMP.stop = false; const go = $('#impGo'); go.textContent = 'Parar';
+  IMP.running = true; IMP.stop = false; const todo = IMP.items.filter(x => IMP.sel.has(x.list)); const go = $('#impGo'); go.textContent = 'Parar';
   const prog = $('#impProg'), BATCH = 5; let added = 0, skipped = 0, outside = 0, notFound = 0, batch = 0, seen = 0;
-  const paint = () => { if (prog.isConnected) prog.innerHTML = `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(added / (isFinite(max) ? max : IMP.items.length) * 100))}%"></i></div><p class="muted">${added} importados · ${seen} revisados de ${IMP.items.length}${outside ? ` · ${outside} fuera de la M-30` : ''}${notFound ? ` · ${notFound} sin encontrar` : ''}${skipped ? ` · ${skipped} ya los tenías` : ''}</p>`; };
+  const paint = () => { if (prog.isConnected) prog.innerHTML = `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(added / (isFinite(max) ? max : todo.length) * 100))}%"></i></div><p class="muted">${added} importados · ${seen} revisados de ${todo.length}${outside ? ` · ${outside} fuera de la M-30` : ''}${notFound ? ` · ${notFound} sin encontrar` : ''}${skipped ? ` · ${skipped} ya los tenías` : ''}</p>`; };
   paint();
-  for (const it of IMP.items) {
+  for (const it of todo) {
     if (IMP.stop || added >= max) break; seen++;
     if (S.places.some(p => (it.url && p.gmaps === it.url) || (norm(p.name) === norm(it.name) && (it.lat == null || p.lat == null || near(p, it, 150))))) { skipped++; paint(); continue; }
     let loc = it.lat != null ? { lat: it.lat, lng: it.lng } : await locate(it);
     if (!loc) { notFound++; paint(); continue; }
-    if (onlyM30 && !inM30(loc.lat, loc.lng)) { outside++; paint(); continue; }
     if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
     const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: it.star ? '' : 'quiero', fav: !!it.star || /favorit/.test(ln) });
     if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });

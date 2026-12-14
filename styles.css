@@ -574,3 +574,8 @@ body.kb #pform .actions{padding-bottom:12px}
 
 #pform .actions.float{position:sticky;bottom:calc(10px + var(--sab));z-index:5;margin:14px -6px 0;padding:10px 12px;border-radius:22px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:up .3s var(--spring)}
 body.kb #pform .actions.float{padding-bottom:10px}
+
+.imp-lists{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.imp .imp-lists .check{margin:0}
+.imp-lists .check span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-lists .check em{font-style:normal;font-weight:500;color:var(--mute);font-size:13.5px}
