@@ -1811,7 +1811,7 @@ function renderImport() {
   const lists = [...new Set(it.map(x => x.list))];
   if (!it.length) { $('#impBox').innerHTML = '<p class="muted">No encuentro sitios guardados en ese archivo. Asegúrate de exportar «Guardado» y «Maps (tus sitios)».</p>'; return; }
   $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'} (${lists.map(esc).join(', ')}).
-      ${withC.length ? `<br>${inside} de los ${withC.length} con ubicación están dentro de la M-30.` : ''}${noC ? `<br>${noC} vienen sin ubicación: los busco uno a uno al importar.` : ''}${have ? `<br>${have} ya los tienes y no se repiten.` : ''}</div>
+      ${withC.length ? `<br>${inside} de los ${withC.length} con ubicación están dentro de la M-30.` : ''}${noC ? `<br>${noC} vienen solo con el nombre y el enlace, porque Google no incluye las coordenadas en las listas. Los localizo uno a uno al importar y, si marcas «Solo dentro de la M-30», solo meto los que estén dentro.` : ''}${have ? `<br>${have} ya los tienes y no se repiten.` : ''}</div>
     <button class="check on" id="impM30"><i></i>Solo dentro de la M-30</button>
     <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
     <button class="btn pri" id="impGo">Importar</button><div id="impProg"></div>`;
