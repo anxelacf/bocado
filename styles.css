@@ -560,3 +560,13 @@ body.kb #pform .actions{padding-bottom:12px}
 #pform #fi{height:34px;min-height:34px;padding:0 13px;border-radius:999px;font-size:16px;max-width:260px}
 /* resto de campos de Editar / Nuevo sitio (web, teléfono, nombre…): misma altura y forma */
 #pform input.inp{height:34px;min-height:34px;padding:0 13px;border-radius:999px;font-size:16px}
+/* reservar / carta dentro de la ficha: que quepa entera y no la tape el menú */
+.emb-frame{height:calc(100dvh - var(--tabh) - 190px);min-height:320px}
+.embed{margin-bottom:calc(var(--tabh) + 8px)}
+.emb-h .mini{display:inline-flex;align-items:center;min-height:32px;padding:0 8px;font:500 14px/1 var(--sys);color:var(--tom);background:none;border:0}
+/* ¿Dónde como hoy?: botones sueltos, sin recuadro */
+.ractions{display:flex;gap:10px;justify-content:center;margin-top:14px}
+.rclear{display:block;margin:6px auto 0}
+/* todas las X de cerrar iguales que la de la ficha */
+.sheet .icon-btn[data-close],.dlg .icon-btn[data-close],.fs-head .icon-btn{width:38px;height:38px;background:var(--bg2);flex:none}
+.sheet-card{transition:transform .25s var(--spring)}
