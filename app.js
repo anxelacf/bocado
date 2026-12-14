@@ -1745,7 +1745,42 @@ function parseCSV(t) {
   if (f || row.length) { row.push(f); rows.push(row); }
   return rows.filter(r => r.some(Boolean));
 }
-const coordsFromUrl = u => { const m = String(u || '').match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || String(u || '').match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(u || '').match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : null; };
+/* el enlace de Google lleva el «ftid» 0x…:0x…; la primera parte es la celda S2 del sitio, o sea, dónde está (en cualquier país) */
+function s2LatLng(hex) {
+  let id = BigInt(hex);
+  const face = Number(id >> 61n);
+  if (face > 5) return null;
+  // lookup tables
+  const LOOKUP_BITS = 4, SWAP = 1, INVERT = 2;
+  const posToIJ = [[0, 1, 3, 2], [0, 2, 3, 1], [3, 2, 0, 1], [3, 1, 0, 2]];
+  const posToOr = [SWAP, 0, 0, INVERT | SWAP];
+  const lookupIJ = new Array(1 << (2 * LOOKUP_BITS + 2));
+  const init = (level, i, j, origOr, pos, or) => {
+    if (level === LOOKUP_BITS) { lookupIJ[(pos << 2) + origOr] = (((i << LOOKUP_BITS) + j) << 2) + or; return; }
+    level++; i <<= 1; j <<= 1; pos <<= 2;
+    const r = posToIJ[or];
+    for (let k = 0; k < 4; k++) init(level, i + (r[k] >> 1), j + (r[k] & 1), origOr, pos + k, or ^ posToOr[k]);
+  };
+  init(0, 0, 0, 0, 0, 0); init(0, 0, 0, SWAP, 0, SWAP); init(0, 0, 0, INVERT, 0, INVERT); init(0, 0, 0, SWAP | INVERT, 0, SWAP | INVERT);
+  let i = 0, j = 0, bits = face & SWAP;
+  for (let k = 7; k >= 0; k--) {
+    const nbits = k === 7 ? 30 - 7 * LOOKUP_BITS : LOOKUP_BITS;
+    bits += Number((id >> BigInt(k * 2 * LOOKUP_BITS + 1)) & BigInt((1 << (2 * nbits)) - 1)) << 2;
+    bits = lookupIJ[bits];
+    i += (bits >> (LOOKUP_BITS + 2)) << (k * LOOKUP_BITS);
+    j += ((bits >> 2) & ((1 << LOOKUP_BITS) - 1)) << (k * LOOKUP_BITS);
+    bits &= SWAP | INVERT;
+  }
+  const MAX = 1 << 30;
+  const st = v => v / MAX;
+  const uv = s => s >= 0.5 ? (1 / 3) * (4 * s * s - 1) : (1 / 3) * (1 - 4 * (1 - s) * (1 - s));
+  const u = uv(st(i)), v = uv(st(j));
+  const xyz = [[1, u, v], [-u, 1, v], [-u, -v, 1], [-1, -v, -u], [v, -1, -u], [v, u, -1]][face];
+  const [x, y, z] = xyz;
+  return { lat: Math.atan2(z, Math.hypot(x, y)) * 180 / Math.PI, lng: Math.atan2(y, x) * 180 / Math.PI };
+}
+const coordsFromFtid = u => { const m = String(u || '').match(/(?:1s|ftid=)(0x[0-9a-f]{6,16}):0x[0-9a-f]+/i); if (!m) return null; try { const c = s2LatLng(m[1]); return c && Math.abs(c.lat) <= 90 ? c : null; } catch (e) { return null; } };
+const coordsFromUrl = u => { const m = String(u || '').match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || String(u || '').match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || String(u || '').match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/); return m ? { lat: +m[1], lng: +m[2] } : coordsFromFtid(u); };
 /* saca los sitios de los archivos de Takeout: «Sitios guardados.json» (destacados) y las listas .csv de «Guardado» */
 function takeoutItems(files) {
   const items = [];
@@ -1781,8 +1816,8 @@ async function pageCoords(url) {
 /* busca en Google el sitio exacto: cerca de sus coordenadas, o con el mismo nombre y sin dudas */
 async function gExact(name, at) {
   const { Place } = await google.maps.importLibrary('places');
-  const { places } = await Place.searchByText({ textQuery: name, fields: GFIELDS_BASIC, maxResultCount: 5, language: 'es', locationBias: at ? { center: at, radius: 500 } : undefined });
-  const rs = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng() }));
+  const { places } = await Place.searchByText({ textQuery: name, fields: [...GFIELDS_BASIC, 'businessStatus'], maxResultCount: 5, language: 'es', locationBias: at ? { center: at, radius: 500 } : undefined });
+  const rs = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), closed: p.businessStatus === 'CLOSED_PERMANENTLY' }));
   if (at) return rs.find(r => near(r, at, 300)) || null;
   const same = rs.filter(r => norm(r.name) === norm(name));
   return same.length === 1 ? same[0] : null;
@@ -1799,19 +1834,18 @@ const sameName = (a, b) => { const x = nameKey(a), y = nameKey(b), x0 = norm(a).
 const MAD_C = { lat: 40.4168, lng: -3.7038 };
 async function gByName(name) {
   const { Place } = await google.maps.importLibrary('places');
-  const q = norm(name).includes('madrid') ? name : name + ' Madrid';
-  const { places } = await Place.searchByText({ textQuery: q, fields: GFIELDS_BASIC, maxResultCount: 8, language: 'es', locationBias: { center: MAD_C, radius: 50000 } });
-  const r = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng() })).find(r => sameName(r.name, name));
+  const { places } = await Place.searchByText({ textQuery: name, fields: [...GFIELDS_BASIC, 'businessStatus'], maxResultCount: 8, language: 'es' });
+  const r = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), closed: p.businessStatus === 'CLOSED_PERMANENTLY' })).find(r => sameName(r.name, name));
   return r || null;
 }
 /* cada paso por separado: si uno falla (sin conexión, límite de Google) se prueba el siguiente, y se reintenta una vez */
 const tryStep = async f => { for (let k = 0; k < 2; k++) { try { return await f(); } catch (e) { await sleep(900); } } return null; };
-const asLoc = r => r && { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address };
+const asLoc = r => r && { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address, closed: r.closed };
 async function locate(it) {
   const pc = await tryStep(() => pageCoords(it.url)) || await tryStep(() => pageCoords(cidUrl(it.url)));
   if (pc) { if (gReady()) { const r = await tryStep(() => gExact(it.name, pc)); if (r) return asLoc(r); } return pc; }
   if (gReady()) return asLoc(await tryStep(() => gExact(it.name)) || await tryStep(() => gByName(it.name)));
-  await sleep(1100); const r = await tryStep(() => osmSearch(`${it.name}, Madrid`)); return r?.[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
+  await sleep(1100); const r = await tryStep(() => osmSearch(it.name)); return r?.[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
 }
 const IMP = { files: [], items: [], running: false, stop: false, done: false };
 function openImport() {
@@ -1850,13 +1884,14 @@ async function runImport(max) {
   if (IMP.done) { closeDlg(); $('[data-tab=explore]')?.click(); return; }
   IMP.running = true; IMP.stop = false; const todo = IMP.items.filter(x => IMP.sel.has(x.list)); const go = $('#impGo'); go.textContent = 'Parar';
   $('#impSel').hidden = true; $('.imp-sum')?.setAttribute('hidden', '');
-  const prog = $('#impProg'), BATCH = 5, miss = []; let added = 0, skipped = 0, notFound = 0, batch = 0, seen = 0, fin = false;
+  const prog = $('#impProg'), BATCH = 5, miss = []; let added = 0, skipped = 0, notFound = 0, closed = 0, batch = 0, seen = 0, fin = false; const shut = [];
   const goal = isFinite(max) ? Math.min(max, todo.length) : todo.length;
   const row = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
   const paint = () => { if (!prog.isConnected) return; const pc = fin ? 100 : Math.min(99, Math.round(Math.max(seen / (todo.length || 1), added / (goal || 1)) * 100));
     prog.innerHTML = `<h3 class="imp-h">${fin ? (IMP.stop ? 'Importación parada' : 'Completado') : 'Importando…'}</h3>
       <div class="imp-bar${fin ? ' done' : ''}"><i style="width:${pc}%"></i></div>
-      <div class="imp-stats">${row(added, 'importados')}${row(seen, `revisados de ${todo.length}`)}${row(skipped, 'ya los tenías')}${row(notFound, 'sin encontrar')}</div>
+      <div class="imp-stats">${row(added, 'importados')}${row(seen, `revisados de ${todo.length}`)}${row(skipped, 'ya los tenías')}${row(notFound, 'sin encontrar')}${closed ? row(closed, 'ya no existen') : ''}</div>
+      ${fin && shut.length ? `<details class="imp-miss"><summary>Ver los que ya no existen</summary><ul>${shut.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p class="muted">Google dice que han cerrado definitivamente, así que no los importo.</p></details>` : ''}
       ${fin && miss.length ? `<details class="imp-miss"><summary>Ver los que no he encontrado</summary><ul>${miss.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p class="muted">Puedes añadirlos a mano buscándolos en Mapetito.</p></details>` : ''}`; };
   paint();
   for (const it of todo) {
@@ -1864,11 +1899,13 @@ async function runImport(max) {
     if (S.places.some(p => (it.url && p.gmaps === it.url) || (norm(p.name) === norm(it.name) && (it.lat == null || p.lat == null || near(p, it, 150))))) { skipped++; paint(); continue; }
     let loc = it.lat != null ? { lat: it.lat, lng: it.lng } : await locate(it);
     if (!loc) { notFound++; miss.push(it.name); paint(); continue; }
+    if (gReady() && !loc.gid) { const r = await tryStep(() => gExact(it.name, { lat: loc.lat, lng: loc.lng })); if (r) Object.assign(loc, { gid: r.gid, address: loc.address || r.address, closed: r.closed }); }
+    if (loc.closed) { closed++; shut.push(it.name); paint(); continue; }
     if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
     const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: it.star ? '' : 'quiero', fav: !!it.star || /favorit/.test(ln) });
     if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });
     if (!/quiero ir|want to go|favorit|destacad|starred/.test(ln) && it.list) { if (!S.lists.includes(it.list)) S.lists.push(it.list); p.listas = [it.list]; }
-    if (gReady()) { try { const gid = loc.gid || (await gExact(it.name, { lat: loc.lat, lng: loc.lng }))?.gid; if (gid) { const d = await gDetails(gid); applyG(p, d, false); if (d.tags) for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; } } catch (e) {} }
+    if (gReady()) { try { const gid = loc.gid; if (gid) { const d = await gDetails(gid); applyG(p, d, false); if (d.tags) for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; } } catch (e) {} }
     S.places.push(p); added++; batch++; paint();
     if (batch >= BATCH) { batch = 0; save(); renderAll(); await sleep(300); }
   }
