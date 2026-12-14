@@ -939,6 +939,7 @@ function showResults(state) {
 
 /* ============ ficha del local: botones, reservas, carta, reseñas y compartir ============ */
 const native = () => !!window.Capacitor?.isNativePlatform?.();
+const isAndroid = () => window.Capacitor?.getPlatform?.() === 'android';
 function openURL(u) { if (!u) return; const B = window.Capacitor?.Plugins?.Browser; if (B && native()) B.open({ url: u, presentationStyle: 'popover' }); else window.open(u, '_blank', 'noopener'); }
 /* lee la web del local (en la app de iPhone se puede; en el navegador lo suele bloquear la web) */
 async function fetchText(u) {
@@ -1298,6 +1299,7 @@ $('#acctBtn').addEventListener('mousedown', e => e.preventDefault());
 /* abrir fuera de Mapetito: en su app (Google Maps, Instagram) o en el navegador */
 async function openOut(url, appUrl, storeUrl) {
   const AL = window.Capacitor?.Plugins?.AppLauncher;
+  if (AL && native() && isAndroid()) { try { return void await AL.openUrl({ url }); } catch (e) {} }
   if (AL && native()) {
     try { if (appUrl && (await AL.canOpenUrl({ url: appUrl })).value) return void await AL.openUrl({ url: appUrl }); } catch (e) {}
     if (appUrl && storeUrl) { try { return void await AL.openUrl({ url: storeUrl }); } catch (e) {} }
@@ -1955,7 +1957,7 @@ function openAccount(mode = 'login') {
   if (!Cloud.ready) return openDlg(`<div class="pad form">${head('Iniciar sesión')}<p class="muted" style="margin:0">Todavía no disponible.</p></div>`);
   if (Cloud.on) return openProfile();
   const email = localStorage.getItem('mapetito.email') || '';
-  const prov = (CFG.providers || []).filter(p => p === 'google' || p === 'apple');
+  const prov = (CFG.providers || []).filter(p => p === 'google' || (p === 'apple' && !isAndroid()));
   const reg = mode === 'signup';
   openDlg(`<form class="pad form login" id="af"><button type="button" class="icon-btn lx" data-close aria-label="Cerrar">${ico.x}</button>
     <div class="lhead"><img src="icons/icon-192.png" alt=""><h2>${reg ? 'Crea tu cuenta' : 'Inicia sesión en Mapetito'}</h2></div>
