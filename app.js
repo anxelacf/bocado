@@ -1594,10 +1594,16 @@ function drawForm() {
     <div class="actions"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn pri">Guardar</button></div>
   </form>`, keep);
   const f = $('#pform');
+  if (!keep) { syncForm(); D._o = formSnap(); }
+  markDirty();
   $('#fs')?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
   $('#fg')?.addEventListener('change', () => { const r = parseGmapsUrl($('#fg').value); syncForm(); if (r.lat != null) { D.lat = r.lat; D.lng = r.lng; if (!D.name && r.name) D.name = r.name; fillReverse(); drawForm(); toast('Ubicación sacada del enlace'); } else if ($('#fg').value) toast('Ese enlace no trae coordenadas; marca el sitio en el mapa'); });
   f.onsubmit = e => { e.preventDefault(); submitForm(); };
 }
+/* botones Cancelar/Guardar flotantes en cuanto se cambia algo */
+function formSnap() { return JSON.stringify(D, (k, v) => k[0] === '_' ? undefined : v); }
+function markDirty() { const a = $('#pform .actions'); if (a) a.classList.toggle('float', formSnap() !== D._o); }
+$('#sheetBody').addEventListener('input', e => { if ($('#pform') && !e.target.dataset.newtag && e.target.id !== 'fs') { syncForm(); markDirty(); } });
 function syncForm() {
   if (!$('#pform')) return;
   const set = (id, k, f = x => x.trim()) => { const el = $('#' + id); if (el) D[k] = f(el.value); };
