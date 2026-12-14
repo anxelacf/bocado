@@ -579,3 +579,5 @@ body.kb #pform .actions.float{padding-bottom:10px}
 .imp .imp-lists .check{margin:0}
 .imp-lists .check span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imp-lists .check em{font-style:normal;font-weight:500;color:var(--mute);font-size:13.5px}
+.imp-lh{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.imp-all{border:0;background:none;padding:4px 2px;color:var(--tom);font-weight:600;font-size:14px}

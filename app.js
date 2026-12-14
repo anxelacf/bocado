@@ -869,7 +869,7 @@ bs.addEventListener('touchstart', e => {
 }, { passive: true });
 bs.addEventListener('touchmove', e => {
   if (!drag) return; const t = e.touches[0], dx = t.clientX - drag.x0, dy = t.clientY - drag.y0;
-  if (!drag.decided) { if (!dx && !dy) return; drag.decided = true;
+  if (!drag.decided) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; drag.decided = true;
     if (Math.abs(dx) > Math.abs(dy) && e.target.closest('.gal,.quick,.chips,.seg')) { drag = null; return; }
     drag.active = !drag.inBody || UI.state !== 'full' || (bsBody.scrollTop <= 0 && dy > 0);
     if (drag.active) document.body.classList.add('dragging'); }
@@ -1464,21 +1464,26 @@ function openDetail(id, back) {
     if (!p.gLoc && d.tags) { if (!p.locales?.length) p.locales = d.tags.locales || []; p.gLoc = 1; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
+/* quitar un sitio: la ficha se cierra al momento y el guardado y el repintado van justo después */
+function dropPlace(p, msg) {
+  const id = p.id; S.places = S.places.filter(x => x.id !== id); UI.back = null; selId = null; bsClose(); toast(msg);
+  setTimeout(() => { renderAll(); save(); allImgs(p).forEach(id => delImg(id).catch(() => {})); }, 60);
+}
 bs.addEventListener('click', async e => {
   const p = curP(); const t = e.target.closest('button,[data-rm]'); if (!t || !p) return;
-  if (t.dataset.rm) { e.stopPropagation(); if (!await ask('¿Quitar esta foto?', 'Quitar')) return; const k = t.dataset.imgId; p.photos = p.photos.filter(x => x !== k); delImg(k); save(); openDetail(p.id); return; }
+  if (t.dataset.rm) { e.stopPropagation(); if (!await ask('¿Quitar esta foto?', 'Quitar')) return; const q = byId(p.id); if (!q) return; const k = t.dataset.imgId; q.photos = q.photos.filter(x => x !== k); delImg(k); save(); openDetail(q.id); return; }
   if (t.dataset.estado) { p.estado = t.dataset.estado; p.fav = false; save(); renderAll(); openDetail(p.id); return; }
   if (t.dataset.rate) { const n = +t.dataset.rate; p.rating = p.rating === n ? 0 : n; save(); openDetail(p.id); return; }
   if (t.dataset.delc) { p.comments = p.comments.filter(c => c.id !== t.dataset.delc); save(); openDetail(p.id); return; }
   const a = t.dataset.act;
   if (a === 'fav') { p.fav = !p.fav; p.estado = p.fav ? '' : 'ido'; save(); renderAll(); openDetail(p.id); }
   else if (a === 'share') shareCtx();
-  else if (a === 'unsave') { if (await ask(`¿Quitar «${p.name}» de tus guardados?`, 'Quitar')) { allImgs(p).forEach(delImg); S.places = S.places.filter(x => x !== p); save(); UI.back = null; selId = null; bsClose(); renderAll(); toast('Quitado de guardados'); } }
+  else if (a === 'unsave') { if (await ask(`¿Quitar «${p.name}» de tus guardados?`, 'Quitar')) dropPlace(p, 'Quitado de guardados'); }
   else if (a === 'edit') openForm(p.id);
   else if (a === 'comment') { const v = $('#newc').value.trim(); if (!v) return; p.comments.push({ id: uid(), text: v, date: today() }); save(); openDetail(p.id); }
   else if (a === 'visit') openVisit(p, t.dataset.vid);
   else if (a === 'rec') openRec(p, t.dataset.rid);
-  else if (a === 'del') { if (await ask(`¿Borrar «${p.name}»?`)) { allImgs(p).forEach(delImg); S.places = S.places.filter(x => x !== p); save(); UI.back = null; selId = null; bsClose(); renderAll(); toast('Sitio borrado'); } }
+  else if (a === 'del') { if (await ask(`¿Borrar «${p.name}»?`)) dropPlace(p, 'Sitio borrado'); }
   else if (a === 'grefresh' || a === 'glink') { if (p.g?.placeId) gCache.delete(p.g.placeId);
     try { let gid = p.g?.placeId; if (!gid) { const r = await gSearch(`${p.name} ${p.address}`); if (!r[0]) return toast('No lo encuentro en Google'); gid = r[0].gid; }
       const d = await gDetails(gid); applyG(p, d, a === 'glink'); save(); renderAll(); openDetail(p.id); toast('Datos de Google actualizados'); } catch (err) { toast('Error con Google: ' + (err.message || err)); }
@@ -1511,7 +1516,7 @@ function openVisit(p, vid) {
       if (t.dataset.close !== undefined) return closeDlg();
       sync(); if (t.dataset.rep) { const val = t.dataset.rep === '1'; draft.repeat = draft.repeat === val ? null : val; draw(); }
       else if (t.dataset.rm) { e.stopPropagation(); draft.tickets = draft.tickets.filter(x => x !== t.dataset.imgId); draw(); }
-      else if (t.dataset.vdel !== undefined) { closeDlg(); if (await ask('¿Borrar este ticket?')) { v.tickets.forEach(delImg); p.visits = p.visits.filter(x => x.id !== v.id); save(); openDetail(p.id); } else openVisit(p, vid); } };
+      else if (t.dataset.vdel !== undefined) { closeDlg(); if (await ask('¿Borrar este ticket?')) { v.tickets.forEach(delImg); const q = byId(p.id); if (q) { q.visits = q.visits.filter(x => x.id !== v.id); save(); openDetail(q.id); } } else openVisit(p, vid); } };
     f.onchange = async e => { const inp = e.target.closest('[data-up]'); if (!inp) return; sync(); toast('Guardando ticket…'); draft.tickets.push(...await storeFiles([...inp.files], 2200)); draw(); };
     f.onsubmit = e => { e.preventDefault(); sync(); v.tickets.filter(x => !draft.tickets.includes(x)).forEach(delImg);
       Object.assign(v, draft, { total: draft.total === '' ? '' : +draft.total, people: +draft.people || '' });
@@ -1546,7 +1551,7 @@ function openRec(p, rid) {
     f.onclick = async e => { const t = e.target.closest('[data-rm],[data-rdel],[data-close]'); if (!t) return;
       if (t.dataset.close !== undefined) return closeDlg(); sync();
       if (t.dataset.rm) { e.stopPropagation(); draft.shots = draft.shots.filter(x => x !== t.dataset.imgId); draw(); }
-      else if (t.dataset.rdel !== undefined) { closeDlg(); if (await ask('¿Borrar esta recomendación?')) { r.shots.forEach(delImg); p.recs = p.recs.filter(x => x.id !== r.id); save(); renderAll(); openDetail(p.id); } else openRec(p, rid); } };
+      else if (t.dataset.rdel !== undefined) { closeDlg(); if (await ask('¿Borrar esta recomendación?')) { r.shots.forEach(delImg); const q = byId(p.id); if (q) { q.recs = q.recs.filter(x => x.id !== r.id); save(); renderAll(); openDetail(q.id); } } else openRec(p, rid); } };
     f.onchange = async e => { const inp = e.target.closest('[data-up]'); if (!inp) return; sync(); toast('Guardando capturas…'); draft.shots.push(...await storeFiles([...inp.files], 1800)); draw(); };
     f.onsubmit = e => { e.preventDefault(); sync(); if (!draft.name && !draft.ig) return toast('Pon al menos un nombre o un Instagram');
       if (!draft.name) draft.name = '@' + draft.ig; r.shots.filter(x => !draft.shots.includes(x)).forEach(delImg); Object.assign(r, draft); if (!rid) p.recs.push(r); save(); closeDlg(); renderAll(); openDetail(p.id); };
@@ -1811,10 +1816,11 @@ function renderImport() {
   const cnt = {}; for (const x of it) cnt[x.list] = (cnt[x.list] || 0) + 1;
   const lists = Object.keys(cnt); if (!IMP.sel) IMP.sel = new Set(lists);
   $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'}.${have ? ` ${have} ya los tienes y no se repiten.` : ''}</div>
-    <div class="fl"><span class="lbl">Qué listas importar</span><div class="imp-lists">${lists.map(l => `<button type="button" class="check${IMP.sel.has(l) ? ' on' : ''}" data-il="${esc(l)}"><i></i><span>${esc(l)}</span><em>${cnt[l]}</em></button>`).join('')}</div></div>
+    <div class="fl"><div class="imp-lh"><span class="lbl">Qué listas importar</span><button type="button" class="imp-all" id="impAll">${IMP.sel.size ? 'Quitar todas' : 'Marcar todas'}</button></div><div class="imp-lists">${lists.map(l => `<button type="button" class="check${IMP.sel.has(l) ? ' on' : ''}" data-il="${esc(l)}"><i></i><span>${esc(l)}</span><em>${cnt[l]}</em></button>`).join('')}</div></div>
     <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
     <button class="btn pri" id="impGo"${IMP.sel.size ? '' : ' disabled'}>Importar</button><div id="impProg"></div>`;
-  $$('[data-il]').forEach(b => b.onclick = () => { const l = b.dataset.il; if (IMP.sel.has(l)) IMP.sel.delete(l); else IMP.sel.add(l); b.classList.toggle('on', IMP.sel.has(l)); $('#impGo').disabled = !IMP.sel.size; });
+  $$('[data-il]').forEach(b => b.onclick = () => { const l = b.dataset.il; if (IMP.sel.has(l)) IMP.sel.delete(l); else IMP.sel.add(l); b.classList.toggle('on', IMP.sel.has(l)); $('#impGo').disabled = !IMP.sel.size; $('#impAll').textContent = IMP.sel.size ? 'Quitar todas' : 'Marcar todas'; });
+  $('#impAll').onclick = () => { IMP.sel = IMP.sel.size ? new Set() : new Set(lists); renderImport(); };
   $('#impN').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; $$('#impN button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#impGo').onclick = () => runImport(+$('#impN .on').dataset.n || Infinity);
 }
