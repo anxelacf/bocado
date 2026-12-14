@@ -1790,21 +1790,28 @@ async function gExact(name, at) {
 /* enlace corto de Google Maps con el número del sitio (cid), que lleva a la ficha con sus coordenadas */
 function cidUrl(u) { const m = String(u || '').match(/0x[0-9a-f]+:0x([0-9a-f]+)/i); try { return m ? 'https://maps.google.com/?cid=' + BigInt('0x' + m[1]).toString() : ''; } catch (e) { return ''; } }
 /* mismo sitio aunque el nombre cambie un poco («Federal Café» / «Federal Café Madrid») */
-const sameName = (a, b) => { const x = norm(a).replace(/[^a-z0-9]/g, ''), y = norm(b).replace(/[^a-z0-9]/g, ''); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x)))); };
+/* mismo sitio aunque el nombre cambie un poco: «LA PAPA Madrid» / «La Papa | Brunch & Coffee» */
+const CITYW = /\b(madrid|espana|spain|centro|restaurante|restaurant|cafe|cafeteria|bar)\b/g;
+const nameKey = s => norm(s).replace(CITYW, ' ').replace(/[^a-z0-9]/g, '');
+const sameName = (a, b) => { const x = nameKey(a), y = nameKey(b), x0 = norm(a).replace(/[^a-z0-9]/g, ''), y0 = norm(b).replace(/[^a-z0-9]/g, '');
+  if (x0 && x0 === y0) return true; if (!x || !y) return false;
+  return x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x) || x0.includes(y) || y0.includes(x))); };
 const MAD_C = { lat: 40.4168, lng: -3.7038 };
 async function gByName(name) {
   const { Place } = await google.maps.importLibrary('places');
-  const { places } = await Place.searchByText({ textQuery: name, fields: GFIELDS_BASIC, maxResultCount: 5, language: 'es', locationBias: { center: MAD_C, radius: 50000 } });
+  const q = norm(name).includes('madrid') ? name : name + ' Madrid';
+  const { places } = await Place.searchByText({ textQuery: q, fields: GFIELDS_BASIC, maxResultCount: 8, language: 'es', locationBias: { center: MAD_C, radius: 50000 } });
   const r = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng() })).find(r => sameName(r.name, name));
   return r || null;
 }
+/* cada paso por separado: si uno falla (sin conexión, límite de Google) se prueba el siguiente, y se reintenta una vez */
+const tryStep = async f => { for (let k = 0; k < 2; k++) { try { return await f(); } catch (e) { await sleep(900); } } return null; };
+const asLoc = r => r && { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address };
 async function locate(it) {
-  try {
-    const pc = await pageCoords(it.url) || await pageCoords(cidUrl(it.url));
-    if (pc) { if (gReady()) { const r = await gExact(it.name, pc); if (r) return { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address }; } return pc; }
-    if (gReady()) { const r = await gExact(it.name) || await gByName(it.name); if (r) return { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address }; return null; }
-    await sleep(1100); const r = await osmSearch(`${it.name}, Madrid`); return r[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
-  } catch (e) { return null; }
+  const pc = await tryStep(() => pageCoords(it.url)) || await tryStep(() => pageCoords(cidUrl(it.url)));
+  if (pc) { if (gReady()) { const r = await tryStep(() => gExact(it.name, pc)); if (r) return asLoc(r); } return pc; }
+  if (gReady()) return asLoc(await tryStep(() => gExact(it.name)) || await tryStep(() => gByName(it.name)));
+  await sleep(1100); const r = await tryStep(() => osmSearch(`${it.name}, Madrid`)); return r?.[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
 }
 const IMP = { files: [], items: [], running: false, stop: false, done: false };
 function openImport() {
