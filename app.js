@@ -1787,26 +1787,39 @@ async function gExact(name, at) {
   const same = rs.filter(r => norm(r.name) === norm(name));
   return same.length === 1 ? same[0] : null;
 }
+/* enlace corto de Google Maps con el número del sitio (cid), que lleva a la ficha con sus coordenadas */
+function cidUrl(u) { const m = String(u || '').match(/0x[0-9a-f]+:0x([0-9a-f]+)/i); try { return m ? 'https://maps.google.com/?cid=' + BigInt('0x' + m[1]).toString() : ''; } catch (e) { return ''; } }
+/* mismo sitio aunque el nombre cambie un poco («Federal Café» / «Federal Café Madrid») */
+const sameName = (a, b) => { const x = norm(a).replace(/[^a-z0-9]/g, ''), y = norm(b).replace(/[^a-z0-9]/g, ''); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x)))); };
+const MAD_C = { lat: 40.4168, lng: -3.7038 };
+async function gByName(name) {
+  const { Place } = await google.maps.importLibrary('places');
+  const { places } = await Place.searchByText({ textQuery: name, fields: GFIELDS_BASIC, maxResultCount: 5, language: 'es', locationBias: { center: MAD_C, radius: 50000 } });
+  const r = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng() })).find(r => sameName(r.name, name));
+  return r || null;
+}
 async function locate(it) {
   try {
-    const pc = await pageCoords(it.url);
+    const pc = await pageCoords(it.url) || await pageCoords(cidUrl(it.url));
     if (pc) { if (gReady()) { const r = await gExact(it.name, pc); if (r) return { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address }; } return pc; }
-    if (gReady()) { const r = await gExact(it.name); if (r) return { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address }; return null; }
+    if (gReady()) { const r = await gExact(it.name) || await gByName(it.name); if (r) return { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address }; return null; }
     await sleep(1100); const r = await osmSearch(`${it.name}, Madrid`); return r[0] ? { lat: r[0].lat, lng: r[0].lng, address: r[0].address, barrio: r[0].barrio, city: r[0].city } : null;
   } catch (e) { return null; }
 }
-const IMP = { files: [], items: [], running: false, stop: false };
+const IMP = { files: [], items: [], running: false, stop: false, done: false };
 function openImport() {
+  IMP.done = false;
   $('#dlgBody').onclick = null;
   openDlg(`<div class="pad form imp"><div class="row" style="justify-content:space-between"><h2>Importar de Google Maps</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
-    <ol class="imp-steps"><li>Entra en <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>, pulsa «Anular selección» y marca solo <b>Guardado</b> y <b>Maps (tus sitios)</b>.</li>
+    <div id="impIntro"><ol class="imp-steps"><li>Entra en <a href="https://takeout.google.com/" target="_blank" rel="noopener">Google Takeout</a>, pulsa «Anular selección» y marca solo <b>Guardado</b> y <b>Maps (tus sitios)</b>.</li>
       <li>Crea la exportación y descarga el archivo .zip que te llega por correo.</li><li>Elige aquí ese .zip (o sus archivos .csv y .json).</li></ol>
-    <label class="btn pri imp-pick">Elegir archivo<input type="file" id="impf" accept=".zip,.json,.csv,application/zip,application/json,text/csv" multiple hidden></label>
+    <label class="btn pri imp-pick">Elegir archivo<input type="file" id="impf" accept=".zip,.json,.csv,application/zip,application/json,text/csv" multiple hidden></label></div>
     <div id="impBox"></div></div>`);
   $('#impf').onchange = async e => {
     const fs = [...e.target.files]; if (!fs.length) return; $('#impBox').innerHTML = '<p class="muted">Leyendo…</p>';
     try { const all = []; for (const f of fs) { if (/\.zip$/i.test(f.name) || f.type.includes('zip')) all.push(...await unzip(f)); else all.push({ name: f.name, text: await f.text() }); }
-      IMP.items = takeoutItems(all); IMP.sel = null; } catch (err) { $('#impBox').innerHTML = `<p class="muted">No he podido leer el archivo: ${esc(err.message || err)}</p>`; return; }
+      IMP.items = takeoutItems(all); IMP.sel = null; IMP.done = false; } catch (err) { $('#impBox').innerHTML = `<p class="muted">No he podido leer el archivo: ${esc(err.message || err)}</p>`; return; }
+    if (IMP.items.length) $('#impIntro').hidden = true;
     renderImport();
   };
 }
@@ -1816,9 +1829,10 @@ function renderImport() {
   const cnt = {}; for (const x of it) cnt[x.list] = (cnt[x.list] || 0) + 1;
   const lists = Object.keys(cnt); if (!IMP.sel) IMP.sel = new Set(lists);
   $('#impBox').innerHTML = `<div class="imp-sum"><b>${it.length}</b> sitios en ${lists.length} ${lists.length === 1 ? 'lista' : 'listas'}.${have ? ` ${have} ya los tienes y no se repiten.` : ''}</div>
-    <div class="fl"><div class="imp-lh"><span class="lbl">Qué listas importar</span><button type="button" class="imp-all" id="impAll">${IMP.sel.size ? 'Quitar todas' : 'Marcar todas'}</button></div><div class="imp-lists">${lists.map(l => `<button type="button" class="check${IMP.sel.has(l) ? ' on' : ''}" data-il="${esc(l)}"><i></i><span>${esc(l)}</span><em>${cnt[l]}</em></button>`).join('')}</div></div>
-    <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
-    <button class="btn pri" id="impGo"${IMP.sel.size ? '' : ' disabled'}>Importar</button><div id="impProg"></div>`;
+    <div id="impSel"><div class="fl"><div class="imp-lh"><span class="lbl">Qué listas importar</span><button type="button" class="imp-all" id="impAll">${IMP.sel.size ? 'Quitar todas' : 'Marcar todas'}</button></div><div class="imp-lists">${lists.map(l => `<button type="button" class="check${IMP.sel.has(l) ? ' on' : ''}" data-il="${esc(l)}"><i></i><span>${esc(l)}</span><em>${cnt[l]}</em></button>`).join('')}</div></div>
+    <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div></div>
+    <div id="impProg"></div>
+    <button class="btn pri" id="impGo"${IMP.sel.size ? '' : ' disabled'}>Importar</button>`;
   $$('[data-il]').forEach(b => b.onclick = () => { const l = b.dataset.il; if (IMP.sel.has(l)) IMP.sel.delete(l); else IMP.sel.add(l); b.classList.toggle('on', IMP.sel.has(l)); $('#impGo').disabled = !IMP.sel.size; $('#impAll').textContent = IMP.sel.size ? 'Quitar todas' : 'Marcar todas'; });
   $('#impAll').onclick = () => { IMP.sel = IMP.sel.size ? new Set() : new Set(lists); $$('[data-il]').forEach(b => b.classList.toggle('on', IMP.sel.has(b.dataset.il))); $('#impGo').disabled = !IMP.sel.size; $('#impAll').textContent = IMP.sel.size ? 'Quitar todas' : 'Marcar todas'; };
   $('#impN').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; $$('#impN button').forEach(x => x.classList.toggle('on', x === b)); };
@@ -1826,15 +1840,23 @@ function renderImport() {
 }
 async function runImport(max) {
   if (IMP.running) { IMP.stop = true; return; }
+  if (IMP.done) { closeDlg(); $('[data-tab=explore]')?.click(); return; }
   IMP.running = true; IMP.stop = false; const todo = IMP.items.filter(x => IMP.sel.has(x.list)); const go = $('#impGo'); go.textContent = 'Parar';
-  const prog = $('#impProg'), BATCH = 5; let added = 0, skipped = 0, outside = 0, notFound = 0, batch = 0, seen = 0;
-  const paint = () => { if (prog.isConnected) prog.innerHTML = `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(added / (isFinite(max) ? max : todo.length) * 100))}%"></i></div><p class="muted">${added} importados · ${seen} revisados de ${todo.length}${outside ? ` · ${outside} fuera de la M-30` : ''}${notFound ? ` · ${notFound} sin encontrar` : ''}${skipped ? ` · ${skipped} ya los tenías` : ''}</p>`; };
+  $('#impSel').hidden = true; $('.imp-sum')?.setAttribute('hidden', '');
+  const prog = $('#impProg'), BATCH = 5, miss = []; let added = 0, skipped = 0, notFound = 0, batch = 0, seen = 0, fin = false;
+  const goal = isFinite(max) ? Math.min(max, todo.length) : todo.length;
+  const row = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
+  const paint = () => { if (!prog.isConnected) return; const pc = fin ? 100 : Math.min(99, Math.round(Math.max(seen / (todo.length || 1), added / (goal || 1)) * 100));
+    prog.innerHTML = `<h3 class="imp-h">${fin ? (IMP.stop ? 'Importación parada' : 'Completado') : 'Importando…'}</h3>
+      <div class="imp-bar${fin ? ' done' : ''}"><i style="width:${pc}%"></i></div>
+      <div class="imp-stats">${row(added, 'importados')}${row(seen, `revisados de ${todo.length}`)}${row(skipped, 'ya los tenías')}${row(notFound, 'sin encontrar')}</div>
+      ${fin && miss.length ? `<details class="imp-miss"><summary>Ver los que no he encontrado</summary><ul>${miss.map(m => `<li>${esc(m)}</li>`).join('')}</ul><p class="muted">Puedes añadirlos a mano buscándolos en Mapetito.</p></details>` : ''}`; };
   paint();
   for (const it of todo) {
     if (IMP.stop || added >= max) break; seen++;
     if (S.places.some(p => (it.url && p.gmaps === it.url) || (norm(p.name) === norm(it.name) && (it.lat == null || p.lat == null || near(p, it, 150))))) { skipped++; paint(); continue; }
     let loc = it.lat != null ? { lat: it.lat, lng: it.lng } : await locate(it);
-    if (!loc) { notFound++; paint(); continue; }
+    if (!loc) { notFound++; miss.push(it.name); paint(); continue; }
     if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
     const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: it.star ? '' : 'quiero', fav: !!it.star || /favorit/.test(ln) });
     if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });
@@ -1843,9 +1865,8 @@ async function runImport(max) {
     S.places.push(p); added++; batch++; paint();
     if (batch >= BATCH) { batch = 0; save(); renderAll(); await sleep(300); }
   }
-  save(); renderAll(); IMP.running = false;
-  if (go.isConnected) { go.textContent = 'Importar más'; }
-  toast(added ? `${added} ${added === 1 ? 'sitio importado' : 'sitios importados'}` : 'No se ha importado ningún sitio nuevo');
+  save(); renderAll(); IMP.running = false; fin = true; IMP.done = true; paint();
+  if (go.isConnected) go.textContent = 'Volver al mapa';
 }
 
 function openProfile() {
