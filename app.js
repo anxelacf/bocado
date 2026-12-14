@@ -95,6 +95,7 @@ function fixPlace(p) {
   if (p.momentos?.some(m => MOM_OLD[m])) p.momentos = [...new Set(p.momentos.map(m => MOM_OLD[m] || m))];
   if (p.extras?.some(m => EXT_OLD[m])) p.extras = [...new Set(p.extras.map(m => EXT_OLD[m] || m))];
   if (p.fav && p.estado) p.estado = '';
+  if (p.locales?.length > 1) p.locales = p.locales.slice(0, 1);
   return Object.assign({ id: uid(), name: '', address: '', lat: null, lng: null, barrio: '', city: '', locales: [], tipos: [], momentos: [], planes: [], estado: 'quiero', fav: false, rating: 0, precio: 0, extras: [], listas: [], ig: '', web: '', phone: '', gmaps: '', g: null, photos: [], recs: [], comments: [], visits: [], created: Date.now() }, p);
 }
 S.places = S.places.map(fixPlace);
@@ -704,7 +705,7 @@ function gTipos(p) {
 const GLOCAL = { restaurant: 'Restaurante', bar: 'Bar', pub: 'Bar', wine_bar: 'Bar de copas', cocktail_bar: 'Bar de copas', lounge_bar: 'Bar de copas', night_club: 'Discoteca', cafe: 'Cafetería', coffee_shop: 'Cafetería', tea_house: 'Cafetería', breakfast_restaurant: 'Desayunos', brunch_restaurant: 'Desayunos', bakery: 'Pastelería', pastry_shop: 'Pastelería', confectionery: 'Pastelería', dessert_shop: 'Pastelería', ice_cream_shop: 'Heladería' };
 function gLocales(p) { const ts = [p.primaryType, ...(p.types || [])], out = [];
   for (const t of ts) { const v = GLOCAL[t] || (/_restaurant$/.test(t || '') ? 'Restaurante' : ''); if (v && !out.includes(v)) out.push(v); }
-  return out.slice(0, 2); }
+  return out.slice(0, 1); }
 function gTags(p) {
   const on = k => p[k] === true, ac = p.accessibilityOptions || {}, pk = p.parkingOptions || {}, o = (obj, ...ks) => ks.some(k => obj[k] === true);
   return {
@@ -1626,7 +1627,7 @@ $('#sheetBody').addEventListener('click', async e => {
   if (t.dataset.st) { D.estado = t.dataset.st; D.fav = false; drawForm(); }
   else if (t.dataset.frate) { const n = +t.dataset.frate; D.rating = D.rating === n ? 0 : n; drawForm(); }
   else if (t.dataset.pr) { const n = +t.dataset.pr; D.precio = D.precio === n ? 0 : n; drawForm(); }
-  else if (t.dataset.tg) { const k = t.dataset.tg, v = t.dataset.v; D[k] = D[k].includes(v) ? D[k].filter(x => x !== v) : [...D[k], v]; drawForm(); }
+  else if (t.dataset.tg) { const k = t.dataset.tg, v = t.dataset.v; D[k] = D[k].includes(v) ? D[k].filter(x => x !== v) : k === 'locales' ? [v] : [...D[k], v]; drawForm(); }
   else if (t.dataset.addtag) { const k = t.dataset.addtag; const v = $(`[data-newtag="${k}"]`).value.trim(); if (v) { if (!D[k].includes(v)) D[k].push(v); if (k === 'listas' && !S.lists.includes(v)) { S.lists.push(v); save(); } drawForm(); } }
   else if (t.dataset.act === 'fav') { D.fav = !D.fav; D.estado = D.fav ? '' : 'ido'; drawForm(); }
   else if (t.dataset.act === 'search') doSearch();
