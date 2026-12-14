@@ -571,3 +571,6 @@ body.kb #pform .actions{padding-bottom:12px}
 .sheet .icon-btn[data-close],.dlg .icon-btn[data-close],.fs-head .icon-btn{width:38px;height:38px;background:var(--bg2);flex:none}
 .sheet-card{transition:transform .25s var(--spring)}
 .favbtn svg{width:20px;height:20px;overflow:visible}
+
+#pform .actions.float{position:sticky;bottom:calc(10px + var(--sab));z-index:5;margin:14px -6px 0;padding:10px 12px;border-radius:22px;background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:up .3s var(--spring)}
+body.kb #pform .actions.float{padding-bottom:10px}
