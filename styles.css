@@ -431,7 +431,7 @@ body.dragging .bs{transition:none}
 .leaflet-overlay-pane svg{width:unset;height:unset;fill:unset}
 /* ficha del local */
 .peek h2 .ndot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;vertical-align:middle;transform:translateY(-2px)}
-.peek h2 .nheart{width:16px;height:16px;fill:#c2415d;vertical-align:middle;margin:0 7px 0 -3px;transform:translateY(-2px)}
+.peek h2 .nheart{width:17px;height:17px;fill:#c2415d;vertical-align:middle;margin:0 8px 0 1px;transform:translateY(-2px);overflow:visible}
 .bs-row{gap:4px}
 .bs-row .icon-btn svg{width:19px;height:19px}
 .bs-row .icon-btn.on{color:var(--tom)}
