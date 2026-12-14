@@ -53,6 +53,8 @@ const EXTRAS = ['Terraza', 'Pet friendly', 'Sin gluten', 'Opciones veganas', 'Ad
 const CHECKS = [['Pet friendly', 'Pet friendly'], ['Sin gluten', 'Gluten free'], ['Opciones veganas', 'Vegano'], ['Admite reservas', 'Reservas'], ['Cena y copas', 'Cena y copas'], ['Vegetariano', 'Vegetariano'], ['Para ver deportes', 'Para ver deportes'], ['Accesible', 'Accesible en silla de ruedas']];
 const PARKING = ['Parking gratis', 'Parking de pago', 'Aparcar en la calle', 'Aparcacoches'];
 const LSK = 'bocado.v1'; // se mantiene el nombre interno para no perder los datos guardados
+/* clave de Google Maps: la tuya de Ajustes o, si no hay, la que viene con la app */
+const gKey = () => S.settings.gkey || window.MAPETITO_CLOUD?.gmapsKey || '';
 let S = { places: [], lists: ['Para una cita', 'Con amigos', 'Brunch de domingo'], settings: { gkey: '', view: null } };
 try { const raw = localStorage.getItem(LSK); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.places.forEach(p => { const i = p.extras?.indexOf('Sobremesa'); if (i >= 0) p.extras[i] = 'Cena y copas'; }); // nombre antiguo
@@ -533,7 +535,7 @@ const M = {
   kind: 'leaflet', map: null, layer: null, resLayer: null, tiles: [], markers: new Map(), resMarkers: [], pickCb: null, last: [], me: null, meAcc: null, tmp: null,
   async init() {
     const v = S.settings.view || { lat: 40.4168, lng: -3.7038, z: 6 };
-    if (S.settings.gkey) { try { await this.initGoogle(v); return; } catch (e) { console.warn(e); toast('No se pudo cargar Google Maps. Revisa la clave en Ajustes.'); } }
+    if (gKey()) { try { await this.initGoogle(v); return; } catch (e) { console.warn(e); toast('No se pudo cargar Google Maps. Revisa la clave en Ajustes.'); } }
     this.kind = 'leaflet';
     const map = this.map = L.map('map', { zoomControl: false, attributionControl: false }).setView([v.lat, v.lng], v.z);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
@@ -558,7 +560,7 @@ const M = {
     return new Promise((res, rej) => {
       if (window.google?.maps?.importLibrary) return res();
       window.__gmok = res; const s = document.createElement('script');
-      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(S.settings.gkey)}&v=weekly&language=es&region=ES&loading=async&callback=__gmok`;
+      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(gKey())}&v=weekly&language=es&region=ES&loading=async&callback=__gmok`;
       s.onerror = rej; document.head.append(s); setTimeout(() => rej(new Error('timeout')), 15000);
     });
   },
