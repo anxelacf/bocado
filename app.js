@@ -1820,7 +1820,7 @@ function renderImport() {
     <div class="fl"><span class="lbl">Cuántos importar</span><div class="seg" id="impN"><button class="on" data-n="20">20</button><button data-n="50">50</button><button data-n="100">100</button><button data-n="0">Todos</button></div></div>
     <button class="btn pri" id="impGo"${IMP.sel.size ? '' : ' disabled'}>Importar</button><div id="impProg"></div>`;
   $$('[data-il]').forEach(b => b.onclick = () => { const l = b.dataset.il; if (IMP.sel.has(l)) IMP.sel.delete(l); else IMP.sel.add(l); b.classList.toggle('on', IMP.sel.has(l)); $('#impGo').disabled = !IMP.sel.size; $('#impAll').textContent = IMP.sel.size ? 'Quitar todas' : 'Marcar todas'; });
-  $('#impAll').onclick = () => { IMP.sel = IMP.sel.size ? new Set() : new Set(lists); renderImport(); };
+  $('#impAll').onclick = () => { IMP.sel = IMP.sel.size ? new Set() : new Set(lists); $$('[data-il]').forEach(b => b.classList.toggle('on', IMP.sel.has(b.dataset.il))); $('#impGo').disabled = !IMP.sel.size; $('#impAll').textContent = IMP.sel.size ? 'Quitar todas' : 'Marcar todas'; };
   $('#impN').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; $$('#impN button').forEach(x => x.classList.toggle('on', x === b)); };
   $('#impGo').onclick = () => runImport(+$('#impN .on').dataset.n || Infinity);
 }
