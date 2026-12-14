@@ -1024,11 +1024,43 @@ function actionsHtml(c) {
     <div class="embed" id="embed"></div>`;
 }
 /* Instagram del local: si no lo tiene, lo busca en su web */
-function fillIg(p) {
-  if (!p || p.ig || !p.web) return;
-  siteInfo(p.web).then(info => { if (!info.ig || p.ig) return; p.ig = info.ig; save();
-    const a = UI.view === 'place' && UI.pid === p.id && $('.lnk.ig', bs); if (a) { a.href = 'https://instagram.com/' + info.ig; a.dataset.out = ''; a.dataset.app = 'instagram://user?username=' + info.ig; a.dataset.store = 'https://apps.apple.com/app/instagram/id389801252'; } });
+/* Instagram del local: primero en su web y, si no, buscando en internet una cuenta que se parezca a su nombre */
+const IG_STORE = 'https://apps.apple.com/app/instagram/id389801252';
+function igLike(handle, name) {
+  const h = norm(handle).replace(/[^a-z0-9]/g, ''), words = norm(name).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^(bar|restaurante|the|los|las|del|cafe|madrid)$/.test(w));
+  const compact = norm(name).replace(/[^a-z0-9]/g, '');
+  return words.some(w => h.includes(w)) || (h.length >= 4 && compact.includes(h.replace(/(madrid|mad|oficial|bar|rest)$/,'')));
 }
+async function igFromSearch(name, city) {
+  if (!native()) return '';
+  try {
+    const h = await fetchText('https://html.duckduckgo.com/html/?q=' + encodeURIComponent(`${name} ${city || 'Madrid'} instagram`));
+    const urls = [...h.matchAll(/uddg=([^&"']+)/g)].map(m => { try { return decodeURIComponent(m[1]); } catch (e) { return ''; } }).concat([...h.matchAll(/https?:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._]+/g)].map(m => m[0]));
+    for (const u of urls) { const m = u.match(/^https?:\/\/(?:www\.)?instagram\.com\/([A-Za-z0-9._]{2,30})\/?(?:[?#]|$)/); if (m && !/^(p|reel|reels|explore|stories|accounts|tv|share|direct|popular)$/i.test(m[1]) && igLike(m[1], name)) return m[1]; }
+  } catch (e) {}
+  return '';
+}
+async function findIg(c) {
+  if (c.web) { try { const info = await siteInfo(c.web); if (info.ig) return info.ig; } catch (e) {} }
+  return igFromSearch(c.name, c.city || c.barrio);
+}
+function igLinkSet(a, h) { a.href = 'https://instagram.com/' + h; a.dataset.out = ''; a.dataset.app = 'instagram://user?username=' + h; a.dataset.store = IG_STORE; }
+function fillIg(p) {
+  if (!p || p.ig || (p.igTried && Date.now() - p.igTried < 7 * 864e5)) return;
+  findIg(p).then(h => { if (p.ig) return; p.igTried = Date.now(); if (h) p.ig = h; save();
+    const a = h && UI.view === 'place' && UI.pid === p.id && $('.lnk.ig', bs); if (a) igLinkSet(a, h); });
+}
+/* tocar Instagram en un sitio sin cuenta conocida: la busca y abre la app */
+document.addEventListener('click', async e => {
+  const a = e.target.closest('.lnk.ig'); if (!a || a.dataset.out !== undefined || !native()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const c = ctxNow(); if (!c) return openURL(a.href);
+  toast('Buscando su Instagram…');
+  const h = await findIg(c);
+  if (!h) { toast('No encuentro su Instagram: te lo busco en Google'); return openURL(a.href); }
+  const p = UI.view === 'place' ? byId(UI.pid) : null; if (p && !p.ig) { p.ig = h; save(); }
+  igLinkSet(a, h); openOut(a.href, a.dataset.app, IG_STORE);
+}, true);
 /* después de pintar la ficha: mira en la web si hay reservas para enseñar el botón */
 function checkBooking(web) {
   if (!web || siteMem[web]) return;
