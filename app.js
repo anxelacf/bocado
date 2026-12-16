@@ -482,7 +482,7 @@ function renderList() {
     ${thumbHtml(p)}
     <div class="info"><h3><span>${esc(p.name)}</span>${p.fav ? ico.heart.replace('<svg', '<svg class="heart"') : ''}</h3>
     <div class="meta">${esc([p.barrio, p.precio ? '€'.repeat(p.precio) : '', p.rating ? '★ ' + p.rating : (p.g?.rating ? 'Google ' + p.g.rating : '')].filter(Boolean).join(' · ') || p.address)}</div>
-    <div class="tags"><span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
+    <div class="tags">${p.closed ? '<span class="tag x">Cerrado</span>' : ''}<span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
   hydrate($('#list')); gThumbs($('#list'));
 }
 /* miniatura de la lista: siempre la foto principal de Google; la propia solo si Google no tiene */
@@ -492,9 +492,9 @@ function thumbHtml(p) {
   return `<div class="thumb"${attrs}>${gu || own ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>`;
 }
 /* miniatura de la lista: foto principal de Google (se guarda unos dias en el movil) */
-const GTH_KEY = 'mapetito.gfotos', GTH_MS = 5 * 864e5;
+const GTH_KEY = 'mapetito.gfotos', GTH_MS = 10 * 864e5;
 let GTH = {}; try { GTH = JSON.parse(localStorage.getItem(GTH_KEY) || '{}'); } catch (e) { GTH = {}; }
-const gthCached = id => { const x = id && GTH[id]; return (x && x.u && Date.now() - x.t < GTH_MS) ? x.u : (id && gCache.get(id)?.photoUris?.[0]) || ''; };
+const gthCached = id => { const x = id && GTH[id]; return (x && x.u && Date.now() - x.t < GTH_MS) ? x.u : (id && gGet(id)?.photoUris?.[0]) || ''; };
 const gthQ = [], gthWait = new Set(); let gthRun = 0, gthIO = null;
 async function gthFetch(id) {
   const { Place } = await google.maps.importLibrary('places');
@@ -684,9 +684,15 @@ async function osmReverse(lat, lng) {
 const barrioOf = a => a ? (a.neighbourhood || a.quarter || a.suburb || a.city_district || a.village || a.town || '') : '';
 const cityOf = a => a ? (a.city || a.town || a.village || a.municipality || '') : '';
 const GFIELDS_BASIC = ['id', 'displayName', 'formattedAddress', 'location'];
-const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'photos', 'primaryTypeDisplayName'];
+const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'businessStatus', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'photos', 'primaryTypeDisplayName'];
 const gReady = () => M.kind === 'google' && window.google?.maps;
+const gsMem = new Map(); // misma búsqueda en la misma zona: no se vuelve a pedir a Google
 async function gSearch(q) {
+  const c0 = M.center?.(), mk = norm(q) + '|' + (c0 ? c0.lat.toFixed(2) + ',' + c0.lng.toFixed(2) : '');
+  if (gsMem.has(mk)) return gsMem.get(mk);
+  const out = await gSearch0(q); gsMem.set(mk, out); if (gsMem.size > 60) gsMem.delete(gsMem.keys().next().value); return out;
+}
+async function gSearch0(q) {
   const { Place } = await google.maps.importLibrary('places');
   const c = M.center();
   const { places } = await Place.searchByText({ textQuery: q, fields: GFIELDS_BASIC, maxResultCount: 8, language: 'es', locationBias: c ? { center: c, radius: 30000 } : undefined });
@@ -695,6 +701,15 @@ async function gSearch(q) {
 const PRICE = { INEXPENSIVE: 1, MODERATE: 2, EXPENSIVE: 3, VERY_EXPENSIVE: 4 };
 const GFIELDS_MORE = ['hasOutdoorSeating', 'isReservable', 'allowsDogs', 'isGoodForGroups', 'servesBreakfast', 'servesBrunch', 'servesLunch', 'servesDinner', 'isGoodForChildren', 'reviews', 'googleMapsLinks'];
 const gCache = new Map(); // placeId -> datos completos de Google (fotos, reseñas…) de esta sesión
+/* también se guardan en el móvil unos días: así abrir una ficha no vuelve a pedir (y pagar) los datos a Google cada vez */
+const GDET_KEY = 'mapetito.gdet', GDET_MS = 10 * 864e5, GDET_MAX = 250;
+let GDET = {}; try { GDET = JSON.parse(localStorage.getItem(GDET_KEY) || '{}'); } catch (e) { GDET = {}; }
+function gdetSave() {
+  const ks = Object.keys(GDET); if (ks.length > GDET_MAX) ks.sort((a, b) => GDET[a].t - GDET[b].t).slice(0, ks.length - GDET_MAX).forEach(k => delete GDET[k]);
+  try { localStorage.setItem(GDET_KEY, JSON.stringify(GDET)); } catch (e) { GDET = {}; try { localStorage.removeItem(GDET_KEY); } catch (e2) {} }
+}
+function gGet(id) { if (!id) return null; if (gCache.has(id)) return gCache.get(id); const x = GDET[id]; if (x && Date.now() - x.t < GDET_MS) { gCache.set(id, x.d); return x.d; } return null; }
+function gForget(id) { gCache.delete(id); if (GDET[id]) { delete GDET[id]; gdetSave(); } }
 /* etiquetas de Mapetito a partir de los datos de Google */
 const GFIELDS_MORE2 = ['servesVegetarianFood', 'isGoodForWatchingSports', 'accessibilityOptions', 'parkingOptions', 'types', 'primaryType'];
 /* tipo de Google -> tipo de comida de Mapetito */
@@ -704,7 +719,7 @@ function gTipos(p) {
   if (!out.length) { const m = String(p.primaryTypeDisplayName || '').match(/^Restaurante (.+)$/i); if (m && !/^(familiar|de comida rápida|vegetariano|vegano|de tapas|de brunch|de desayunos)$/i.test(m[1])) out.push(m[1][0].toUpperCase() + m[1].slice(1)); }
   return out;
 }
-const GLOCAL = { restaurant: 'Restaurante', bar: 'Bar', pub: 'Bar', wine_bar: 'Bar de copas', cocktail_bar: 'Bar de copas', lounge_bar: 'Bar de copas', night_club: 'Discoteca', cafe: 'Cafetería', coffee_shop: 'Cafetería', tea_house: 'Cafetería', breakfast_restaurant: 'Desayunos', brunch_restaurant: 'Desayunos', bakery: 'Pastelería', pastry_shop: 'Pastelería', confectionery: 'Pastelería', dessert_shop: 'Pastelería', ice_cream_shop: 'Heladería' };
+const GLOCAL = { restaurant: 'Restaurante', bar: 'Bar', pub: 'Bar', wine_bar: 'Bar de copas', cocktail_bar: 'Bar de copas', lounge_bar: 'Bar de copas', night_club: 'Discoteca', cafe: 'Cafetería', coffee_shop: 'Cafetería', tea_house: 'Cafetería', breakfast_restaurant: 'Desayunos', brunch_restaurant: 'Desayunos', bakery: 'Panadería', pastry_shop: 'Pastelería', confectionery: 'Pastelería', dessert_shop: 'Pastelería', ice_cream_shop: 'Heladería' };
 function gLocales(p) { const ts = [p.primaryType, ...(p.types || [])], out = [];
   for (const t of ts) { const v = GLOCAL[t] || (/_restaurant$/.test(t || '') ? 'Restaurante' : ''); if (v && !out.includes(v)) out.push(v); }
   return out.slice(0, 1); }
@@ -724,7 +739,7 @@ function gTags(p) {
   };
 }
 async function gDetails(id) {
-  if (gCache.has(id)) return gCache.get(id);
+  const had = gGet(id); if (had) return had;
   const { Place } = await google.maps.importLibrary('places');
   const p = new Place({ id, requestedLanguage: 'es' });
   try { await p.fetchFields({ fields: [...GFIELDS_FULL, ...GFIELDS_MORE, ...GFIELDS_MORE2] }); }
@@ -737,12 +752,12 @@ async function gDetails(id) {
     precio: PRICE[p.priceLevel] || 0, type: p.primaryTypeDisplayName || '',
     g: { placeId: p.id, rating: p.rating ?? null, count: p.userRatingCount ?? 0, uri: p.googleMapsURI || '', hours: hours?.weekdayDescriptions || [],
       periods: (hours?.periods || []).map(x => ({ open: x.open && { day: x.open.day, hour: x.open.hour, minute: x.open.minute }, close: x.close && { day: x.close.day, hour: x.close.hour, minute: x.close.minute } })), reservable: p.isReservable === true, updated: Date.now() },
-    photoUris: (p.photos || []).slice(0, 10).map(ph => ph.getURI({ maxWidth: 1200 })),
-    tags: gTags(p), reservable: p.isReservable === true,
+    photoUris: (p.photos || []).slice(0, 6).map(ph => ph.getURI({ maxWidth: 1200 })),
+    tags: gTags(p), reservable: p.isReservable === true, closed: p.businessStatus === 'CLOSED_PERMANENTLY',
     reviews: (p.reviews || []).map(r => ({ a: r.authorAttribution?.displayName || '', ap: r.authorAttribution?.photoURI || '', r: r.rating || 0, t: r.text || '', d: r.publishTime ? +new Date(r.publishTime) : 0, rel: r.relativePublishTimeDescription || '' })),
     links: { reviews: p.googleMapsLinks?.reviewsURI || '', dir: p.googleMapsLinks?.directionsURI || '', photos: p.googleMapsLinks?.photosURI || '' },
   };
-  gCache.set(id, d); return d;
+  gCache.set(id, d); GDET[id] = { t: Date.now(), d }; gdetSave(); return d;
 }
 function parseGmapsUrl(u) {
   const out = {}; let m;
@@ -759,6 +774,7 @@ const CICO = {
   disco: '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3z"/></svg>',
   cafe: '<svg viewBox="0 0 24 24"><path d="M20 3H4v10a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4v-3h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 5h-2V5h2zM4 19h16v2H4z"/></svg>',
   desayuno: '<svg viewBox="0 0 24 24"><path d="M12 3C8.5 3 5 8.6 5 13a7 7 0 0 0 14 0c0-4.4-3.5-10-7-10zm0 13.5a3 3 0 1 1 0-6 3 3 0 0 1 0 6z"/></svg>',
+  pan: '<svg viewBox="0 0 24 24"><path d="M12 3C6.9 3 3 5.3 3 8.6c0 1.5.8 2.6 2 3.2V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8.2c1.2-.6 2-1.7 2-3.2C21 5.3 17.1 3 12 3zm-3 9.5-1.4-1.4 3-3L12 9.5zm4 3-1.4-1.4 3-3L16 12.5z"/></svg>',
   dulce: '<svg viewBox="0 0 24 24"><path d="M12 6a2 2 0 0 0 1.7-3L12 0l-1.7 3A2 2 0 0 0 12 6zm6 3h-5V7h-2v2H6a3 3 0 0 0-3 3v1.5c0 1.1.9 2 2 2 .5 0 1-.2 1.4-.6l2.1-2.1 2.1 2.1c.8.7 2 .7 2.8 0l2.1-2.1 2.1 2.1c.4.4.9.6 1.4.6 1.1 0 2-.9 2-2V12a3 3 0 0 0-3-3zm-1.4 7-1.1-1.1-1 1.1c-1.4 1.3-3.6 1.3-5 0l-1-1.1-1.1 1.1c-.7.6-1.5 1-2.5 1-.7 0-1.4-.2-1.9-.6V21c0 .6.4 1 1 1h16c.6 0 1-.4 1-1v-4.6c-.5.4-1.2.6-1.9.6-1 0-1.8-.4-2.5-1z"/></svg>',
   helado: '<svg viewBox="0 0 24 24"><path d="m8.8 12.4 3.2 6.2 3.2-6.2-.3-.2c-.8.5-1.8.8-2.9.8s-2.1-.3-2.9-.8zM6.1 10.7A2.4 2.4 0 0 1 4 8.3c0-1.3 1-2.3 2.2-2.5C6.8 3.6 9.2 2 12 2s5.2 1.6 5.8 3.8c1.2.2 2.2 1.2 2.2 2.5 0 1.2-.9 2.2-2.1 2.4L12 22z"/></svg>',
 };
@@ -769,7 +785,8 @@ const CATS = [
   { k: 'disco', label: 'Discotecas', one: 'Discoteca', g: { q: 'discotecas', t: 'night_club' }, osm: ['nwr["amenity"="nightclub"]'] },
   { k: 'cafe', label: 'Cafeterías', one: 'Cafetería', g: { q: 'cafeterías', t: 'cafe' }, osm: ['nwr["amenity"="cafe"]'] },
   { k: 'desayuno', label: 'Desayunos', one: 'Desayunos', g: { q: 'desayunos y brunch' }, osm: ['nwr["cuisine"~"breakfast|brunch"]', 'nwr["amenity"="cafe"]["cuisine"~"coffee_shop|breakfast"]'] },
-  { k: 'dulce', label: 'Pastelerías', one: 'Pastelería', g: { q: 'pastelerías', t: 'bakery' }, osm: ['nwr["shop"~"^(bakery|pastry|confectionery)$"]'] },
+  { k: 'pan', label: 'Panaderías', one: 'Panadería', g: { q: 'panaderías', t: 'bakery' }, osm: ['nwr["shop"="bakery"]'] },
+  { k: 'dulce', label: 'Pastelerías', one: 'Pastelería', g: { q: 'pastelerías' }, osm: ['nwr["shop"~"^(pastry|confectionery)$"]'] },
   { k: 'helado', label: 'Heladerías', one: 'Heladería', g: { q: 'heladerías', t: 'ice_cream_shop' }, osm: ['nwr["amenity"="ice_cream"]'] },
 ].map(c => Object.assign(c, { ico: CICO[c.k] }));
 const LOCALES = CATS.map(c => c.one);
@@ -783,32 +800,50 @@ async function osmCat(c) {
   const js = await r.json(); const seen = new Set();
   return js.elements.map(x => { const t = x.tags || {};
     const cu = String(t.cuisine || '').split(';').map(k => CUIS[k.trim()] || '').filter(Boolean);
-    return { name: t.name, lat: x.lat ?? x.center?.lat, lng: x.lon ?? x.center?.lon, address: [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', '),
+    return { id: 'o:' + x.type + x.id, terr: t.outdoor_seating === 'yes', name: t.name, lat: x.lat ?? x.center?.lat, lng: x.lon ?? x.center?.lon, address: [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', '),
       type: [c.one, ...cu].slice(0, 2).join(' · '), tipos: cu, web: t.website || t['contact:website'] || '', phone: t.phone || t['contact:phone'] || '', hours: t.opening_hours || '', city: t['addr:city'] || '', ig: t['contact:instagram'] || '' };
-  }).filter(x => x.lat != null && !seen.has(x.name + x.lat) && seen.add(x.name + x.lat));
+  }).filter(x => x.lat != null && (!RF.terr || x.terr) && !seen.has(x.name + x.lat) && seen.add(x.name + x.lat));
 }
+/* filtros para los sitios de la zona que aún no tienes guardados */
+const RF = { open: false, r45: false, terr: false, sol: false, res: false };
 async function gCat(c) {
   const { Place } = await google.maps.importLibrary('places');
-  const req = { textQuery: c.g.q, locationRestriction: M.map.getBounds(), maxResultCount: 20, language: 'es', fields: ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'primaryTypeDisplayName', 'priceLevel'] };
+  const fields = ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'primaryTypeDisplayName', 'priceLevel'];
+  /* terraza y reservas son datos más caros en Google: solo se piden con ese filtro puesto */
+  if (RF.terr) fields.push('hasOutdoorSeating'); if (RF.res) fields.push('isReservable');
+  const req = { textQuery: c.g.q + (RF.terr ? ' con terraza' : ''), locationRestriction: M.map.getBounds(), maxResultCount: 20, language: 'es', fields };
   if (c.g.t) req.includedType = c.g.t;
+  if (RF.open) req.isOpenNow = true; if (RF.r45) req.minRating = 4.5;
   const { places } = await Place.searchByText(req);
-  return places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), type: p.primaryTypeDisplayName || c.one, rating: p.rating ?? null, count: p.userRatingCount ?? 0, precio: PRICE[p.priceLevel] || 0 }));
+  return places.map(p => ({ id: 'g:' + p.id, gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), type: p.primaryTypeDisplayName || c.one, rating: p.rating ?? null, count: p.userRatingCount ?? 0, precio: PRICE[p.priceLevel] || 0,
+    terr: RF.terr ? p.hasOutdoorSeating === true : null, res: RF.res ? p.isReservable === true : null }))
+    .filter(r => (!RF.terr || r.terr) && (!RF.res || r.res) && (!RF.r45 || (r.rating || 0) >= 4.5));
+}
+const rfSun = r => { if (!RF.terr || !RF.sol) return true; const x = SUN.get(sunKey(r)); return x && !x.err && x.sun; };
+let rsunJob = null;
+function rsunQueue() {
+  const items = UI.res?.items; if (rsunJob || !RF.terr || !RF.sol || !items) return;
+  const todo = items.filter(r => r.lat != null && !SUN.has(sunKey(r))); if (!todo.length) return;
+  rsunJob = (async () => { for (const r of todo) { const k = sunKey(r);
+    try { const s = sunPos(sunTime(), r.lat, r.lng); SUN.set(k, s.alt < 2 ? { sun: false, night: true } : sunAt(r.lat, r.lng, sunTime(), await buildingsNear(r.lat, r.lng))); }
+    catch (e) { SUN.set(k, { err: true }); setTimeout(() => SUN.delete(k), 60000); } } })()
+    .finally(() => { rsunJob = null; if (UI.view === 'results') { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); showResults(UI.state, true); } });
 }
 const near = (a, b, m = 60) => { const dy = (a.lat - b.lat) * 111320, dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dx, dy) < m; };
 const findSaved = r => S.places.find(p => (r.gid && p.g?.placeId === r.gid) || (p.lat != null && norm(p.name) === norm(r.name) && near(p, r, 150)));
 function renderCats() {
-  $('#cats').innerHTML = CATS.map(c => `<button class="chip cat${UI.cat === c.k ? ' on' : ''}" data-cat="${c.k}">${c.ico}${c.label}</button>`).join('');
+  $('#cats').innerHTML = CATS.map(c => `<button class="chip cat${UI.cat === c.k ? ' on' : ''}" data-cat="${c.k}">${c.ico}${c.label}</button>`).join(''); renderRf();
 }
 async function catSearch(k) {
   const c = CATS.find(x => x.k === k); if (!c || !M.map) return;
   if (M.zoom() < 12) return toast('Acerca un poco más el mapa para buscar en esa zona');
   UI.cat = k; renderCats(); $('#areaBtn').hidden = true; const seq = ++UI.catSeq;
-  UI.res = { cat: c, items: null }; M.setResults([], c); setTab('explore'); showResults('peek');
+  UI.res = { cat: c, items: null }; M.setResults([], c); setTab('explore'); showResults(UI.view === 'results' && UI.state !== 'hidden' ? UI.state : 'peek', UI.view === 'results');
   let items; try { items = gReady() ? await gCat(c) : await osmCat(c); } catch (e) { console.warn(e); items = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== UI.catSeq) return;
   items.forEach(r => { r.saved = findSaved(r)?.id || null; });
   UI.res.items = items; UI.resCenter = M.center(); UI.resZoom = M.zoom();
-  M.setResults(items, c);
+  M.setResults(items.filter(rfSun), c); rsunQueue();
   if (UI.view === 'results') showResults(UI.state);
   /* encuadra los resultados en la parte del mapa que se ve */
   if (items.length > 1) { UI.fitting = true; M.fit(items); setTimeout(() => { UI.fitting = false; UI.resCenter = M.center(); UI.resZoom = M.zoom(); }, 900); }
@@ -848,7 +883,7 @@ function layout() {
   setY(bsY(UI.state), false); M.invalidate();
 }
 function bsShow(top, body, state, keep) {
-  const sc = bsBody.scrollTop; bsTop.innerHTML = top; bsBody.innerHTML = body; bsBody.scrollTop = keep ? sc : 0; hydrate(bs);
+  const sc = bsBody.scrollTop; bsTop.innerHTML = top; bsBody.innerHTML = body; bsBody.scrollTop = keep ? sc : 0; hydrate(bs); lazyBg(bs);
   bsSet(state || (UI.state === 'hidden' || UI.state === 'peek' ? 'half' : UI.state));
 }
 function bsClose() {
@@ -927,17 +962,30 @@ bsBody.addEventListener('click', e => {
 });
 
 /* --- vista: resultados de una etiqueta --- */
-function showResults(state) {
+/* fila de filtros bajo las etiquetas, visible mientras hay una etiqueta buscada */
+function renderRf() {
+  const el = $('#rfbar'); if (!el) return; el.hidden = !UI.cat; if (!UI.cat) return;
+  const g = gReady(), c = (k, l) => `<button class="chip cat rf${RF[k] ? ' on' : ''}" data-rf="${k}">${l}</button>`;
+  el.innerHTML = `${g ? c('open', 'Abierto ahora') : ''}${c('terr', 'Terraza')}${RF.terr ? c('sol', '☀︎ Al sol') : ''}${g ? c('r45', '★ 4,5 o más') + c('res', 'Admite reservas') : ''}`;
+}
+function showResults(state, keep) {
   const R = UI.res; if (!R) return; UI.view = 'results'; UI.back = null; UI.pid = null; M.clearTemp();
-  const it = R.items;
-  const sub = it == null ? 'Buscando en esta zona…' : `${it.length} ${it.length === 1 ? 'sitio' : 'sitios'} en esta zona del mapa`;
-  bsShow(headRow(esc(R.cat.label), sub), it == null ? '<p class="muted pad">Buscando…</p>' : it.length ? `<div class="list">${it.map((r, i) => `<button class="card" data-ri="${i}">
+  const all = R.items, it = all && all.filter(rfSun), busySun = RF.terr && RF.sol && all && all.some(r => r.lat != null && !SUN.has(sunKey(r)));
+  const sub = it == null ? 'Buscando en esta zona…' : `${it.length} ${it.length === 1 ? 'sitio' : 'sitios'} en esta zona del mapa${busySun ? ' · mirando el sol…' : ''}`;
+  bsShow(headRow(esc(R.cat.label), sub), (it == null ? '<p class="muted pad">Buscando…</p>' : it.length ? `<div class="list">${it.map(r => `<button class="card" data-ri="${all.indexOf(r)}">
     <div class="thumb rthumb">${R.cat.ico}</div>
     <div class="info"><h3><span>${esc(r.name)}</span>${r.saved ? '<span class="tag d">Guardado</span>' : ''}</h3>
     <div class="meta">${esc([r.type, r.rating ? '★ ' + String(r.rating).replace('.', ',') : '', r.precio ? '€'.repeat(r.precio) : ''].filter(Boolean).join(' · '))}</div>
     ${r.address ? `<div class="meta">${esc(r.address)}</div>` : ''}</div></button>`).join('')}</div>`
-    : `<div class="empty"><h3>Nada por aquí</h3><p>Mueve el mapa o prueba otra etiqueta.</p></div>`, state);
+    : `<div class="empty"><h3>Nada por aquí</h3><p>${Object.values(RF).some(Boolean) ? 'Prueba a quitar algún filtro o mueve el mapa.' : 'Mueve el mapa o prueba otra etiqueta.'}</p></div>`), state, keep);
 }
+$('#rfbar').addEventListener('click', e => {
+  const b = e.target.closest('[data-rf]'); if (!b || !UI.cat) return;
+  const k = b.dataset.rf; RF[k] = !RF[k]; if (k === 'terr' && !RF.terr) RF.sol = false; renderRf();
+  if (!UI.res?.items) return catSearch(UI.cat);
+  if (k === 'sol') { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); showResults(UI.state, true); rsunQueue(); }
+  else catSearch(UI.cat);
+});
 
 /* ============ ficha del local: botones, reservas, carta, reseñas y compartir ============ */
 const native = () => !!window.Capacitor?.isNativePlatform?.();
@@ -1214,7 +1262,8 @@ async function mapHold(lat, lng) {
   const a = $('#extAddr'); if (a) a.textContent = d.address || 'Sin dirección'; const h = $('.peek h2', bsTop); if (h) h.textContent = d.name;
 }
 
-/* --- vista: ¿Dónde como hoy? --- */
+/* --- vista: ¿Dónde como hoy? (un sitio al azar) --- */
+const DICE = '<svg class="dice" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 3A1.5 1.5 0 1 0 7.5 9 1.5 1.5 0 0 0 7.5 6zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM7.5 15a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>';
 /* los filtros de Guardados que están puestos, en palabras */
 function activeFilters() {
   const out = [];
@@ -1230,12 +1279,14 @@ function todayPool() { return filtered().filter(p => p.lat != null && (UI.today 
 function showToday(keep) {
   UI.view = 'today'; UI.back = null; UI.pid = null; M.clearTemp();
   const act = activeFilters();
-  const hint = act.length ? 'Solo entre tus sitios con: ' + act.join(' · ') : 'Entre todos tus sitios guardados';
+  const hint = act.length ? 'Uno al azar entre tus sitios con: ' + act.join(' · ') : 'Te elijo uno al azar entre tus sitios guardados';
   bsShow(headRow('¿Dónde como hoy?', esc(hint)), `<div class="roulette">
     <div class="seg" style="max-width:360px;margin:0 auto"><button class="${UI.today !== 'area' ? 'on' : ''}" data-scope="all">Todos mis sitios</button><button class="${UI.today === 'area' ? 'on' : ''}" data-scope="area">Solo en el mapa</button></div>
     ${act.length ? '<button class="mini rclear" data-rclear>Quitar filtros</button>' : ''}
+    <div class="rdice" aria-hidden="true">${DICE}</div>
     <div class="big" id="rbig"></div><p class="muted" id="rmeta"></p>
-    <div class="ractions"><button class="btn ghost" id="ragain">Otra vez</button><button class="btn pri" id="rgo" disabled>Ver ficha</button></div></div>`, 'half');
+    <p class="rhelp">¿No te convence? Pulsa «Otro al azar». Usa los filtros de Guardados para elegir solo entre terrazas, un barrio, un tipo de cocina…</p>
+    <div class="ractions"><button class="btn ghost" id="ragain">${DICE}Otro al azar</button><button class="btn pri" id="rgo" disabled>Ver ficha</button></div></div>`, 'half');
   if (keep && UI.pick && byId(UI.pick)) { const p = byId(UI.pick); $('#rbig').textContent = p.name; $('#rmeta').textContent = [p.barrio, ...p.tipos.slice(0, 2)].filter(Boolean).join(' · '); $('#rgo').disabled = false; }
   else spin();
 }
@@ -1245,6 +1296,7 @@ function spin() {
   $('#rgo').disabled = true; let n = 0; const steps = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 14;
   const tick = () => { if (UI.view !== 'today') return; const p = pool[Math.floor(Math.random() * pool.length)]; UI.pick = p.id; $('#rbig').textContent = p.name; $('#rmeta').textContent = [p.barrio, ...p.tipos.slice(0, 2)].filter(Boolean).join(' · ');
     if (++n < steps) setTimeout(tick, 40 + n * 12); else $('#rgo').disabled = false; };
+  const dz = $('.rdice'); if (dz) { dz.classList.remove('roll'); void dz.offsetWidth; dz.classList.add('roll'); }
   tick();
 }
 bsBody.addEventListener('click', e => {
@@ -1289,7 +1341,7 @@ async function extSearch(auto) {
   let r = []; try { r = gReady() ? await gSearch(q) : await osmSearch(q); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== sSeq) return; UI.sres = r; renderSugg();
 }
-qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 2) sTimer = setTimeout(() => extSearch(true), 450); });
+qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 3) sTimer = setTimeout(() => extSearch(true), 800); });
 qEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); extSearch(); } else if (e.key === 'Escape') qEl.blur(); });
 qEl.addEventListener('focus', () => { closeLayers(); if (UI.view && UI.state !== 'hidden') bsSet('peek'); renderSugg(); });
 qEl.addEventListener('blur', () => setTimeout(renderSugg, 250));
@@ -1341,18 +1393,35 @@ $('#areaBtn').onclick = () => UI.cat && catSearch(UI.cat);
 /* ============ mi ubicación ============ */
 const Loc = {
   pos: null, watch: null, follow: false, want: false,
+  /* en la app de iPhone/Android se usa la ubicación nativa: así el permiso lo pide «Mapetito» y no «localhost» */
+  native() { const G = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.Geolocation; return G || null; },
+  onPos(p) {
+    this.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; M.setMe(this.pos);
+    if (this.want) { const quiet = this.want === 'quiet'; this.want = false; if (!quiet) this.go(); else if (!UI.view) M.fly(this.pos, 16); }
+    else if (this.follow && (!this.panned || !near(this.panned, this.pos, 25))) { this.panned = this.pos; M.panTo(this.pos); }
+  },
+  onErr(denied) {
+    if (this.want === true) toast(denied ? 'Activa el permiso de ubicación para Mapetito (Ajustes › Privacidad › Localización)' : 'No pude saber dónde estás');
+    this.want = false; if (denied) this.stop();
+  },
+  stop() { const G = this.native(); if (this.watch == null) return;
+    if (G) Promise.resolve(this.watch).then(id => id && G.clearWatch({ id }).catch(() => {})); else navigator.geolocation.clearWatch(this.watch);
+    this.watch = null; },
   start(center, quiet) {
-    if (!navigator.geolocation) { if (!quiet) toast('Tu navegador no da la ubicación'); return; }
+    const G = this.native();
+    if (!G && !navigator.geolocation) { if (!quiet) toast('Tu navegador no da la ubicación'); return; }
     if (center) this.want = quiet ? 'quiet' : true;
     if (this.watch != null) { if (center && this.pos) { this.want = false; this.go(); } return; }
-    this.watch = navigator.geolocation.watchPosition(p => {
-      this.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; M.setMe(this.pos);
-      if (this.want) { const quiet = this.want === 'quiet'; this.want = false; if (!quiet) this.go(); else if (!UI.view) M.fly(this.pos, 16); }
-      else if (this.follow && (!this.panned || !near(this.panned, this.pos, 25))) { this.panned = this.pos; M.panTo(this.pos); }
-    }, err => {
-      if (this.want === true) toast(err.code === 1 ? 'Activa el permiso de ubicación para Mapetito (Ajustes › Privacidad › Localización)' : 'No pude saber dónde estás');
-      this.want = false; if (err.code === 1) { navigator.geolocation.clearWatch(this.watch); this.watch = null; }
-    }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+    const opts = { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 };
+    if (G) {
+      this.watch = (async () => {
+        try { let st = await G.checkPermissions(); if (st.location !== 'granted' && st.location !== 'limited') st = await G.requestPermissions({ permissions: ['location'] });
+          if (st.location === 'denied') { this.watch = null; this.onErr(true); return null; } } catch (e) {}
+        return G.watchPosition(opts, (p, err) => { if (p) this.onPos(p); else if (err) this.onErr(/denied|permission/i.test(err.message || '')); });
+      })();
+      return;
+    }
+    this.watch = navigator.geolocation.watchPosition(p => this.onPos(p), err => this.onErr(err.code === 1), opts);
   },
   go() { this.follow = true; this.panned = this.pos; $('#locBtn').classList.add('on'); M.fly(this.pos, 16); },
   unfollow() { if (!this.follow) return; this.follow = false; $('#locBtn').classList.remove('on'); },
@@ -1426,7 +1495,16 @@ $('#viewer').addEventListener('click', e => { if (e.target.closest('img') && !e.
 /* ============ ficha del sitio (en la hoja inferior) ============ */
 const gal = (ids, kind, sm) => `<div class="gal${sm ? ' sm' : ''}">${ids.map(id => `<button class="ph" data-img="${id}" data-view="${id}" aria-label="Ver foto"><span class="rm" data-rm="${kind}" data-img-id="${id}" role="button" aria-label="Quitar">✕</span></button>`).join('')}<label class="addph">${ico.save.replace('viewBox', 'style="transform:rotate(180deg)" viewBox')}<br>Añadir<input type="file" accept="image/*" multiple data-up="${kind}"></label></div>`;
 const starsHtml = (n, attr = 'data-rate') => `<div class="stars">${[1, 2, 3, 4, 5].map(i => `<button class="${i <= n ? 'on' : ''}" ${attr}="${i}" aria-label="${i} estrellas">${ico.star}</button>`).join('')}</div>`;
-const gGal = uris => `<div class="gal gph">${uris.map(u => `<button class="ph" style="background-image:url('${esc(u)}')" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>`;
+const gGal = uris => `<div class="gal gph">${uris.map(u => `<button class="ph" data-bg="${esc(u)}" data-view="g" data-src="${esc(u)}" aria-label="Ver foto"></button>`).join('')}</div>`;
+/* cada foto de Google cuesta una petición: solo se descargan las que llegan a verse */
+let bgIO = null;
+function lazyBg(root) {
+  const els = $$('[data-bg]', root); if (!els.length) return;
+  const put = el => { el.style.backgroundImage = `url("${el.dataset.bg}")`; el.removeAttribute('data-bg'); };
+  if (!('IntersectionObserver' in window)) return els.forEach(put);
+  bgIO ||= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { bgIO.unobserve(e.target); put(e.target); } }), { rootMargin: '60px' });
+  els.forEach(el => bgIO.observe(el));
+}
 const nameDot = p => p.fav ? ico.heart.replace('<svg', '<svg class="nheart"') : `<span class="ndot" style="background:${colOf(p)}" title="${estLabel(p)}"></span>`;
 function openDetail(id, back) {
   const p = byId(id); if (!p) return;
@@ -1437,11 +1515,12 @@ function openDetail(id, back) {
   const open = isOpenNow(p.g?.periods);
   const ig = igHandle(p.ig);
   const spent = p.visits.reduce((s, v) => s + (+v.total || 0), 0);
-  const gd = p.g?.placeId ? gCache.get(p.g.placeId) : null, gph = gd?.photoUris || [];
+  const gd = p.g?.placeId ? gGet(p.g.placeId) : null, gph = gd?.photoUris || [];
   const heroImg = p.photos[0] ? `data-img="${p.photos[0]}" data-view="${p.photos[0]}"` : gph[0] ? `style="background-image:url('${esc(gph[0])}')" data-view="g" data-src="${esc(gph[0])}"` : '';
   const c = { name: p.name, address: p.address, lat: p.lat, lng: p.lng, web: p.web, phone: p.phone, ig: p.ig, city: p.city, barrio: p.barrio, g: p.g, gd };
-  bsShow(headRow(`${nameDot(p)}${esc(p.name)}`, `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn on" data-act="unsave" aria-label="Guardado">${ico.bmOn}</button>`), `<div data-pid="${p.id}">
+  bsShow(headRow(`${nameDot(p)}${esc(p.name)}`, `${esc([p.barrio, p.city].filter(Boolean).join(', '))}${p.address && (p.barrio || p.city) ? ' · ' : ''}${esc(p.address)}`, `<button class="icon-btn" data-act="share" aria-label="Compartir">${ico.share}</button><button class="icon-btn" data-act="edit" aria-label="Editar">${ico.edit}</button><button class="icon-btn on" data-act="unsave" aria-label="Guardado">${ico.bmOn}</button>`), `<div data-pid="${p.id}">${revBar(p.id)}
   <div class="pad dh" style="padding-top:2px;padding-bottom:12px">
+    ${p.closed ? '<div class="closedbox">Según Google, este sitio ha <b>cerrado definitivamente</b>.</div>' : ''}
     <div class="tags"><span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${[...p.tipos, ...p.momentos, ...p.planes].map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.precio ? `<span class="tag">${'€'.repeat(p.precio)}</span>` : ''}${p.extras.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.listas.map(t => `<span class="tag q">${esc(t)}</span>`).join('')}</div>
   </div>
   ${heroImg ? `<div class="hero bs-hero" ${heroImg}></div>` : ''}
@@ -1470,12 +1549,47 @@ function openDetail(id, back) {
   </div>
   <div class="delwrap"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
-  checkBooking(p.web); fillIg(p);
-  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
+  checkBooking(p.web); fillIg(p); autoLink(p);
+  if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && !p.g.updated) { applyG(p, d, false); save(); renderAll(); }
+    if (d.closed !== !!p.closed) { p.closed = d.closed; save(); renderAll(); }
+    if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
     if (!p.web && d.web) { p.web = d.web; if (!p.ig && /instagram\.com\//.test(d.web)) p.ig = igHandle(d.web); save(); fillIg(p); } if (p.gTagged !== 2 && d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; save(); renderAll(); }
     if (!p.gLoc && d.tags) { if (!p.locales?.length) p.locales = d.tags.locales || []; p.gLoc = 1; save(); renderAll(); } if (UI.view === 'place' && UI.pid === id) openDetail(id); }).catch(() => {});
 }
 const curP = () => UI.view === 'place' ? byId(UI.pid) : null;
+/* sitios que no tienen su ficha de Google (por ejemplo, algunos importados): se busca sola al abrirlos */
+function autoLink(p) {
+  if (p.g?.placeId || !gReady() || p.lat == null || p.gTry > Date.now() - 7 * 864e5) return;
+  p.gTry = Date.now(); save(); const id = p.id;
+  gExact(p.name, { lat: p.lat, lng: p.lng }).then(async r => {
+    const q = byId(id); if (!r || !q || q.g?.placeId) return;
+    const d = await gDetails(r.gid); applyG(q, d, true); q.closed = d.closed;
+    if (d.tags) { for (const k of ['tipos', 'extras', 'momentos', 'planes']) q[k] = [...new Set([...(q[k] || []), ...(d.tags[k] || [])])]; if (!q.locales?.length) q.locales = d.tags.locales || []; q.gTagged = 2; q.gLoc = 1; }
+    save(); renderAll(); if (UI.view === 'place' && UI.pid === id) openDetail(id);
+  }).catch(() => {});
+}
+/* cada día se comprueban unos pocos sitios guardados: si Google dice que han cerrado para siempre, te avisa */
+async function closedSweep() {
+  if (!gReady() || document.hidden) return;
+  const now = Date.now(), MONTH = 30 * 864e5;
+  const todo = S.places.filter(p => p.g?.placeId && !p.closed && !(p.gChk > now - MONTH)).sort((a, b) => (a.gChk || 0) - (b.gChk || 0)).slice(0, 8);
+  if (!todo.length) return; const shut = [];
+  try { const { Place } = await google.maps.importLibrary('places');
+    for (const p of todo) { try { const g = new Place({ id: p.g.placeId }); await g.fetchFields({ fields: ['businessStatus'] }); p.gChk = Date.now(); if (g.businessStatus === 'CLOSED_PERMANENTLY') { p.closed = true; shut.push(p); } } catch (e) { if (/NOT_FOUND|not found/i.test(e.message || '')) { p.gChk = Date.now(); } } await sleep(400); } }
+  catch (e) { return; }
+  save(); if (!shut.length) return; renderAll();
+  if (!dlg.hidden) { toast(`${shut.length === 1 ? '1 sitio guardado ha' : shut.length + ' sitios guardados han'} cerrado definitivamente`); return; }
+  openDlg(`<div class="pad"><h3 style="font-size:20px;margin-bottom:8px">${shut.length === 1 ? 'Un sitio guardado ha cerrado' : shut.length + ' sitios guardados han cerrado'}</h3>
+    <p class="muted">Según Google Maps, ya no existen:</p><div class="menu closedlist">${shut.map(p => `<button data-cl="${p.id}"><span>${esc(p.name)}</span>${CHEV}</button>`).join('')}</div>
+    <p class="muted" style="margin-top:8px">Los verás marcados como «Cerrado». Puedes borrarlos desde su ficha.</p><div class="actions"><button class="btn pri" data-close>Vale</button></div></div>`);
+  $$('[data-cl]').forEach(b => b.onclick = () => { closeDlg(); setTab('explore'); openDetail(b.dataset.cl); });
+}
+/* revisar uno a uno los sitios recién importados */
+function startReview(ids) { ids = ids.filter(byId); if (!ids.length) return; UI.rev = { ids, i: 0 }; setTab('explore'); openDetail(ids[0]); }
+function revBar(id) {
+  const R = UI.rev; if (!R) return ''; const i = R.ids.indexOf(id); if (i < 0) { UI.rev = null; return ''; } R.i = i;
+  return `<div class="revbar"><button class="mini" data-rev="-1"${i ? '' : ' disabled'}>‹ Anterior</button><span>Revisando <b>${i + 1}</b> de ${R.ids.length}</span>${i < R.ids.length - 1 ? '<button class="mini pri" data-rev="1">Siguiente ›</button>' : '<button class="mini pri" data-rev="0">Terminar</button>'}</div>`;
+}
 /* quitar un sitio: la ficha se cierra al momento y el guardado y el repintado van justo después */
 function dropPlace(p, msg) {
   const id = p.id; S.places = S.places.filter(x => x.id !== id); UI.back = null; selId = null; bsClose(); toast(msg);
@@ -1483,6 +1597,9 @@ function dropPlace(p, msg) {
 }
 bs.addEventListener('click', async e => {
   const p = curP(); const t = e.target.closest('button,[data-rm]'); if (!t || !p) return;
+  if (t.dataset.rev !== undefined) { const R = UI.rev, d = +t.dataset.rev; if (!R) return;
+    if (!d) { UI.rev = null; bsClose(); toast('Revisión terminada'); return; }
+    const n = R.ids.filter(byId); R.ids = n; const k = Math.max(0, Math.min(n.length - 1, n.indexOf(p.id) + d)); if (n[k]) openDetail(n[k]); return; }
   if (t.dataset.rm) { e.stopPropagation(); if (!await ask('¿Quitar esta foto?', 'Quitar')) return; const q = byId(p.id); if (!q) return; const k = t.dataset.imgId; q.photos = q.photos.filter(x => x !== k); delImg(k); save(); openDetail(q.id); return; }
   if (t.dataset.estado) { p.estado = t.dataset.estado; p.fav = false; save(); renderAll(); openDetail(p.id); return; }
   if (t.dataset.rate) { const n = +t.dataset.rate; p.rating = p.rating === n ? 0 : n; save(); openDetail(p.id); return; }
@@ -1496,7 +1613,7 @@ bs.addEventListener('click', async e => {
   else if (a === 'visit') openVisit(p, t.dataset.vid);
   else if (a === 'rec') openRec(p, t.dataset.rid);
   else if (a === 'del') { if (await ask(`¿Borrar «${p.name}»?`)) dropPlace(p, 'Sitio borrado'); }
-  else if (a === 'grefresh' || a === 'glink') { if (p.g?.placeId) gCache.delete(p.g.placeId);
+  else if (a === 'grefresh' || a === 'glink') { if (p.g?.placeId) gForget(p.g.placeId);
     try { let gid = p.g?.placeId; if (!gid) { const r = await gSearch(`${p.name} ${p.address}`); if (!r[0]) return toast('No lo encuentro en Google'); gid = r[0].gid; }
       const d = await gDetails(gid); applyG(p, d, a === 'glink'); save(); renderAll(); openDetail(p.id); toast('Datos de Google actualizados'); } catch (err) { toast('Error con Google: ' + (err.message || err)); }
   }
@@ -1826,10 +1943,13 @@ async function pageCoords(url) {
   return null;
 }
 /* busca en Google el sitio exacto: cerca de sus coordenadas, o con el mismo nombre y sin dudas */
+/* con el tipo de local ya incluido (mismo precio de búsqueda), así no hace falta pedir la ficha entera al importar */
+const GFIELDS_FIND = [...GFIELDS_BASIC, 'businessStatus', 'types', 'primaryType', 'primaryTypeDisplayName'];
+const gFound = p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), closed: p.businessStatus === 'CLOSED_PERMANENTLY', tags: { tipos: gTipos(p), locales: gLocales(p) } });
 async function gExact(name, at) {
   const { Place } = await google.maps.importLibrary('places');
-  const { places } = await Place.searchByText({ textQuery: name, fields: [...GFIELDS_BASIC, 'businessStatus'], maxResultCount: 5, language: 'es', locationBias: at ? { center: at, radius: 500 } : undefined });
-  const rs = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), closed: p.businessStatus === 'CLOSED_PERMANENTLY' }));
+  const { places } = await Place.searchByText({ textQuery: name, fields: GFIELDS_FIND, maxResultCount: 5, language: 'es', locationBias: at ? { center: at, radius: 500 } : undefined });
+  const rs = places.map(gFound);
   if (at) return rs.find(r => near(r, at, 300)) || null;
   const same = rs.filter(r => norm(r.name) === norm(name));
   return same.length === 1 ? same[0] : null;
@@ -1846,13 +1966,13 @@ const sameName = (a, b) => { const x = nameKey(a), y = nameKey(b), x0 = norm(a).
 const MAD_C = { lat: 40.4168, lng: -3.7038 };
 async function gByName(name) {
   const { Place } = await google.maps.importLibrary('places');
-  const { places } = await Place.searchByText({ textQuery: name, fields: [...GFIELDS_BASIC, 'businessStatus'], maxResultCount: 8, language: 'es' });
-  const r = places.map(p => ({ gid: p.id, name: p.displayName, address: p.formattedAddress, lat: p.location.lat(), lng: p.location.lng(), closed: p.businessStatus === 'CLOSED_PERMANENTLY' })).find(r => sameName(r.name, name));
+  const { places } = await Place.searchByText({ textQuery: name, fields: GFIELDS_FIND, maxResultCount: 8, language: 'es' });
+  const r = places.map(gFound).find(r => sameName(r.name, name));
   return r || null;
 }
 /* cada paso por separado: si uno falla (sin conexión, límite de Google) se prueba el siguiente, y se reintenta una vez */
 const tryStep = async f => { for (let k = 0; k < 2; k++) { try { return await f(); } catch (e) { await sleep(900); } } return null; };
-const asLoc = r => r && { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address, closed: r.closed };
+const asLoc = r => r && { lat: r.lat, lng: r.lng, gid: r.gid, address: r.address, closed: r.closed, tags: r.tags };
 async function locate(it) {
   const pc = await tryStep(() => pageCoords(it.url)) || await tryStep(() => pageCoords(cidUrl(it.url)));
   if (pc) { if (gReady()) { const r = await tryStep(() => gExact(it.name, pc)); if (r) return asLoc(r); } return pc; }
@@ -1896,7 +2016,7 @@ async function runImport(max) {
   if (IMP.done) { closeDlg(); $('[data-tab=explore]')?.click(); return; }
   IMP.running = true; IMP.stop = false; const todo = IMP.items.filter(x => IMP.sel.has(x.list)); const go = $('#impGo'); go.textContent = 'Parar';
   $('#impSel').hidden = true; $('.imp-sum')?.setAttribute('hidden', '');
-  const prog = $('#impProg'), BATCH = 5, miss = []; let added = 0, skipped = 0, notFound = 0, closed = 0, batch = 0, seen = 0, fin = false; const shut = [];
+  const prog = $('#impProg'), BATCH = 5, miss = [], newIds = []; IMP.newIds = newIds; let added = 0, skipped = 0, notFound = 0, closed = 0, batch = 0, seen = 0, fin = false; const shut = [];
   const goal = isFinite(max) ? Math.min(max, todo.length) : todo.length;
   const row = (n, l) => `<div><b>${n}</b><span>${l}</span></div>`;
   const paint = () => { if (!prog.isConnected) return; const pc = fin ? 100 : Math.min(99, Math.round(Math.max(seen / (todo.length || 1), added / (goal || 1)) * 100));
@@ -1911,18 +2031,22 @@ async function runImport(max) {
     if (S.places.some(p => (it.url && p.gmaps === it.url) || (norm(p.name) === norm(it.name) && (it.lat == null || p.lat == null || near(p, it, 150))))) { skipped++; paint(); continue; }
     let loc = it.lat != null ? { lat: it.lat, lng: it.lng } : await locate(it);
     if (!loc) { notFound++; miss.push(it.name); paint(); continue; }
-    if (gReady() && !loc.gid) { const r = await tryStep(() => gExact(it.name, { lat: loc.lat, lng: loc.lng })); if (r) Object.assign(loc, { gid: r.gid, address: loc.address || r.address, closed: r.closed }); }
+    if (gReady() && !loc.gid) { const r = await tryStep(() => gExact(it.name, { lat: loc.lat, lng: loc.lng })); if (r) Object.assign(loc, { gid: r.gid, address: loc.address || r.address, closed: r.closed, tags: r.tags }); }
     if (loc.closed) { closed++; shut.push(it.name); paint(); continue; }
     if (findSaved({ name: it.name, lat: loc.lat, lng: loc.lng, gid: loc.gid })) { skipped++; paint(); continue; }
     const ln = norm(it.list), p = fixPlace({ name: it.name, address: loc.address || it.address, lat: loc.lat, lng: loc.lng, barrio: loc.barrio || '', city: loc.city || 'Madrid', gmaps: it.url, estado: it.star ? '' : 'quiero', fav: !!it.star || /favorit/.test(ln) });
     if (it.note) p.comments.push({ id: uid(), text: it.note, date: today() });
     if (!/quiero ir|want to go|favorit|destacad|starred/.test(ln) && it.list) { if (!S.lists.includes(it.list)) S.lists.push(it.list); p.listas = [it.list]; }
-    if (gReady()) { try { const gid = loc.gid; if (gid) { const d = await gDetails(gid); applyG(p, d, false); if (d.tags) for (const k of ['tipos', 'extras', 'momentos', 'planes']) p[k] = [...new Set([...(p[k] || []), ...(d.tags[k] || [])])]; p.gTagged = 2; } } catch (e) {} }
-    S.places.push(p); added++; batch++; paint();
+    /* el resto de datos de Google (horario, valoración, terraza…) se piden una sola vez, al abrir la ficha */
+    if (loc.gid) { p.g = { placeId: loc.gid, rating: null, count: 0, uri: '', hours: [], periods: [], reservable: false, updated: 0 };
+      if (loc.tags) { p.tipos = [...new Set([...p.tipos, ...loc.tags.tipos])]; if (!p.locales?.length) p.locales = loc.tags.locales; p.gLoc = 1; } }
+    S.places.push(p); newIds.push(p.id); added++; batch++; paint();
     if (batch >= BATCH) { batch = 0; save(); renderAll(); await sleep(300); }
   }
   save(); renderAll(); IMP.running = false; fin = true; IMP.done = true; paint();
-  if (go.isConnected) go.textContent = 'Volver al mapa';
+  if (go.isConnected) { go.textContent = 'Volver al mapa';
+    if (newIds.length) { go.classList.replace('pri', 'ghost'); go.insertAdjacentHTML('beforebegin', `<button class="btn pri" id="impRev">Revisar las ${newIds.length === 1 ? 'ficha' : newIds.length + ' fichas'}</button><p class="muted imp-revp">Ve uno a uno los sitios nuevos para ponerles estrellas, fotos o tickets, o marcar los que ya conoces.</p>`);
+      $('#impRev').onclick = () => { closeDlg(); startReview(newIds); }; } }
 }
 
 function openProfile() {
@@ -2054,7 +2178,7 @@ document.addEventListener('click', e => { if (!$('#layers').hidden && !e.target.
   await M.init();
   M.setMarkers(filtered());
   if (S.places.length && !S.settings.view) M.fit(S.places);
-  Loc.start(true, true);
+  Loc.start(true, true); setTimeout(() => closedSweep().catch(() => {}), 20000);
   Cloud.paint();
   window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', e => { const m = e.url.match(/^mapetito:\/\/sitio\?d=([^&#]+)/) || e.url.match(/[?&]sitio=([^&#]+)/); if (m) return openShared(decodeURIComponent(m[1])); if (/^mapetito:/.test(e.url)) Cloud.finishOAuth(e.url); });
   const shared = new URLSearchParams(location.search).get('sitio');

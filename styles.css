@@ -591,3 +591,27 @@ body.kb #pform .actions.float{padding-bottom:10px}
 .imp-miss summary{color:var(--tom);font-weight:600;cursor:pointer;padding:6px 0}
 .imp-miss ul{margin:6px 0;padding-left:20px;display:grid;gap:4px;max-height:240px;overflow:auto}
 #impN button.on{background:var(--tom);color:var(--on-tom)}
+
+/* filtros en los sitios de la zona */
+.rfbar{padding-top:0}
+.rfbar[hidden]{display:none}
+.chip.cat.rf{font-size:13px;padding-top:6px;padding-bottom:6px}
+/* sitio al azar */
+.rdice{width:46px;height:46px;margin:6px auto 0;color:var(--tom)}
+.rdice svg{width:100%;height:100%;fill:currentColor}
+.rdice.roll{animation:droll .7s cubic-bezier(.3,1.4,.5,1)}
+@keyframes droll{0%{transform:rotate(0) scale(.7)}60%{transform:rotate(380deg) scale(1.08)}100%{transform:rotate(360deg) scale(1)}}
+@media (prefers-reduced-motion:reduce){.rdice.roll{animation:none}}
+.rhelp{font-size:13px;color:var(--mute);max-width:340px;margin:10px auto 0;line-height:1.4}
+#ragain .dice{width:18px;height:18px;fill:currentColor;margin-right:6px;vertical-align:-3px}
+/* revisar fichas importadas */
+.revbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 12px 10px;padding:6px 8px;border-radius:16px;background:var(--tom2);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.revbar span{font-size:14px}
+.revbar .mini.pri{background:var(--tom);color:var(--on-tom);border-radius:12px;padding:4px 12px}
+.revbar .mini:disabled{opacity:.35}
+#impRev{width:100%;margin-bottom:6px}
+.imp-revp{font-size:13px;margin:0 0 12px;text-align:center}
+/* cerrado definitivamente */
+.tag.x{background:rgba(200,40,40,.12);color:#c62828}
+.closedbox{margin:4px 0 10px;padding:10px 12px;border-radius:14px;background:rgba(200,40,40,.1);color:#b71c1c;font-size:14px}
+.closedlist{margin-top:6px}
