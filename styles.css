@@ -650,3 +650,8 @@ body.kb #pform .actions.float{padding-bottom:10px}
 .rflist .when{margin-top:4px}
 .rflist .sunnote{margin-top:6px}
 .rfpanel{max-height:calc(100vh - 220px);overflow:auto}
+/* «Al sol» cuelga de Terraza: algo más pequeño y metido hacia dentro */
+.rflist .check.sub{height:36px;margin-left:22px;font-size:13.5px;padding:0 10px;gap:8px}
+.rflist .check.sub i{width:16px;height:16px;border-radius:5px}
+.rflist .check.sub.on i::after{width:4px;height:8px}
+.rflist .check.sub + .sunbox{margin-left:22px}
