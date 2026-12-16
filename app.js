@@ -270,6 +270,7 @@ const Cloud = {
         await this.api('/rest/v1/mapetito', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: this.sess.uid, data, updated_at: new Date().toISOString() }) });
         try { localStorage.setItem(pk, js); } catch (e) {} }
         this.status = 'ok'; this.err = ''; this.last = Date.now(); localStorage.setItem('mapetito.last', this.last);
+        try { Friends.publish().catch(() => {}); } catch (e) {}
       } catch (e) { this.status = 'err'; this.note = ''; this.err = navigator.onLine === false ? 'Sin conexión: se guardará cuando vuelva' : e.message; }
     })();
     await this.busy; this.busy = null; this.paint();
@@ -2049,6 +2050,105 @@ async function runImport(max) {
       $('#impRev').onclick = () => { closeDlg(); startReview(newIds); }; } }
 }
 
+/* ============ amigos ============ */
+/* lo que ven tus amigos: solo un resumen de tus sitios (sin notas, tickets, fotos ni visitas) */
+const pubPlace = p => ({ n: p.name, a: p.address || '', b: p.barrio || '', c: p.city || '', lat: p.lat, lng: p.lng, g: p.g?.placeId || '', e: p.estado || '', f: !!p.fav, r: triedP(p) ? (p.rating || 0) : 0, t: (p.tipos || []).slice(0, 3), l: (p.locales || [])[0] || '', pr: p.precio || 0 });
+const Friends = {
+  rows: [], names: {}, me: null, code: '', missing: false,
+  get uid() { return Cloud.sess?.uid; },
+  async ensure() {
+    if (this.code) return; const nombre = (S.profile.name || '').slice(0, 40);
+    try { await Cloud.api('/rest/v1/perfiles', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: this.uid, nombre }) });
+      const r = await Cloud.api(`/rest/v1/perfiles?select=codigo&user_id=eq.${this.uid}`); this.code = (await r.json())[0]?.codigo || ''; this.missing = false; }
+    catch (e) { if (e.status === 404 || /relation|does not exist|schema cache/i.test(e.message)) this.missing = true; throw e; }
+  },
+  async publish() {
+    if (!Cloud.on || this.missing) return;
+    const datos = { v: 1, name: S.profile.name || '', places: S.places.filter(p => p.lat != null).map(pubPlace) };
+    const js = JSON.stringify(datos), k = 'mapetito.pub.' + this.uid; if (localStorage.getItem(k) === js) return;
+    await this.ensure();
+    await Cloud.api('/rest/v1/perfil_publico', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ user_id: this.uid, datos, updated_at: new Date().toISOString() }) });
+    try { localStorage.setItem(k, js); } catch (e) {}
+  },
+  async load() {
+    await this.ensure();
+    this.rows = await (await Cloud.api('/rest/v1/amistades?select=de,para,estado,creada&order=creada.desc')).json();
+    const ids = [...new Set(this.rows.map(r => r.de === this.uid ? r.para : r.de))];
+    if (ids.length) for (const x of await (await Cloud.api(`/rest/v1/perfiles?select=user_id,nombre&user_id=in.(${ids.join(',')})`)).json()) this.names[x.user_id] = x.nombre;
+  },
+  other(r) { return r.de === this.uid ? r.para : r.de; },
+  name(id) { return this.names[id] || 'Sin nombre'; },
+  friends() { return this.rows.filter(r => r.estado === 'aceptada'); },
+  incoming() { return this.rows.filter(r => r.estado === 'pendiente' && r.para === this.uid); },
+  outgoing() { return this.rows.filter(r => r.estado === 'pendiente' && r.de === this.uid); },
+  async add(code) {
+    const r = await Cloud.api('/rest/v1/rpc/buscar_codigo', Cloud.json({ c: code })); const who = (await r.json())[0];
+    if (!who) throw new Error('No hay nadie con ese código');
+    const row = this.rows.find(x => this.other(x) === who.user_id);
+    if (row?.estado === 'aceptada') throw new Error(`${who.nombre || 'Esa persona'} ya es tu amiga`);
+    if (row && row.para === this.uid) { await this.accept(who.user_id); return `Ahora ${who.nombre || 'esa persona'} y tú sois amigos`; }
+    if (row) throw new Error('Ya le enviaste una solicitud');
+    await Cloud.api('/rest/v1/amistades', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ de: this.uid, para: who.user_id }) });
+    return `Solicitud enviada a ${who.nombre || 'esa persona'}`;
+  },
+  accept(id) { return Cloud.api(`/rest/v1/amistades?de=eq.${id}&para=eq.${this.uid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ estado: 'aceptada' }) }); },
+  remove(id) { return Cloud.api(`/rest/v1/amistades?or=(and(de.eq.${this.uid},para.eq.${id}),and(de.eq.${id},para.eq.${this.uid}))`, { method: 'DELETE' }); },
+  async profile(id) { const r = await Cloud.api(`/rest/v1/perfil_publico?select=datos,updated_at&user_id=eq.${id}`); return (await r.json())[0]?.datos || null; },
+};
+async function shareCode(code) {
+  const text = `Añádeme como amiga/o en Mapetito con mi código: ${code}`;
+  try { const SP = window.Capacitor?.Plugins?.Share; if (SP && native()) return await SP.share({ title: 'Mapetito', text, dialogTitle: 'Compartir' });
+    if (navigator.share) return await navigator.share({ title: 'Mapetito', text }); await navigator.clipboard.writeText(code); toast('Código copiado'); }
+  catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) { try { await navigator.clipboard.writeText(code); toast('Código copiado'); } catch (_) {} } }
+}
+async function openFriends() {
+  if (!Cloud.on) return toast('Inicia sesión para añadir amigos');
+  openDlg(`<div class="pad form frd"><div class="row" style="justify-content:space-between"><h2>Amigos</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div><div id="frBox"><p class="muted">Cargando…</p></div></div>`);
+  try { await Friends.load(); } catch (e) {
+    if (!$('#frBox')) return;
+    $('#frBox').innerHTML = Friends.missing ? '<p class="muted">Los amigos aún no están activados en la nube de Mapetito.</p>' : `<p class="muted">No se pudo cargar: ${esc(e.message)}</p>`; return; }
+  paintFriends();
+}
+function paintFriends(msg = '') {
+  const box = $('#frBox'); if (!box) return; const F2 = Friends, row = (id, btns, sub = '') => `<div class="frrow"><span class="frav">${esc((F2.name(id) || '?').charAt(0).toUpperCase())}</span><div class="frn"><b>${esc(F2.name(id))}</b>${sub ? `<small>${sub}</small>` : ''}</div>${btns}</div>`;
+  const inc = F2.incoming(), out = F2.outgoing(), fr = F2.friends();
+  box.innerHTML = `<div class="frcode"><span>Tu código</span><b>${esc(F2.code)}</b><button type="button" class="btn ghost" id="frShare">${ico.share}Compartir</button></div>
+    <p class="muted">Pásale tu código a quien quieras. Cuando os aceptéis, cada uno podrá ver los sitios del otro (sin notas, tickets ni fotos).</p>
+    <div class="fl"><span class="lbl">Añadir por código</span><div class="row" style="gap:8px"><input class="inp" id="frCode" placeholder="Ej.: 4F7K2Q" maxlength="6" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;flex:1"><button type="button" class="btn pri" id="frAdd">Añadir</button></div>${msg ? `<p class="frmsg">${esc(msg)}</p>` : ''}</div>
+    ${inc.length ? `<h3 class="frh">Te quieren añadir</h3>${inc.map(r => row(r.de, `<button class="mini pri" data-fa="${r.de}">Aceptar</button><button class="mini" data-fx="${r.de}">No</button>`)).join('')}` : ''}
+    <h3 class="frh">Tus amigos${fr.length ? ` · ${fr.length}` : ''}</h3>${fr.length ? fr.map(r => `<button type="button" class="frbtn" data-fv="${F2.other(r)}">${row(F2.other(r), CHEV)}</button>`).join('') : '<p class="muted">Todavía no tienes amigos en Mapetito.</p>'}
+    ${out.length ? `<h3 class="frh">Esperando respuesta</h3>${out.map(r => row(r.para, `<button class="mini" data-fx="${r.para}">Cancelar</button>`, 'Solicitud enviada')).join('')}` : ''}`;
+  $('#frShare').onclick = () => shareCode(F2.code);
+  const add = async () => { const c = $('#frCode').value.trim(); if (c.length < 4) return; $('#frAdd').disabled = true;
+    try { const m = await F2.add(c); await F2.load(); paintFriends(m); } catch (e) { paintFriends(e.message); } };
+  $('#frAdd').onclick = add; $('#frCode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  box.onclick = async e => { const b = e.target.closest('[data-fa],[data-fx],[data-fv]'); if (!b) return;
+    if (b.dataset.fv) return openFriend(b.dataset.fv);
+    const id = b.dataset.fa || b.dataset.fx;
+    try { if (b.dataset.fa) await F2.accept(id); else await F2.remove(id); await F2.load(); paintFriends(b.dataset.fa ? `Ahora ${F2.name(id)} y tú sois amigos` : ''); } catch (err) { toast('No se pudo: ' + err.message); } };
+}
+async function openFriend(id) {
+  const box = $('#frBox'); if (!box) return; box.innerHTML = '<p class="muted">Cargando…</p>';
+  let d; try { d = await Friends.profile(id); } catch (e) { d = null; }
+  const nm = Friends.name(id), ps = d?.places || [];
+  const FV = { k: 'fav' }; const pick = () => ps.filter(x => FV.k === 'fav' ? x.f : FV.k === 'ido' ? x.e === 'ido' : FV.k === 'quiero' ? x.e === 'quiero' : true);
+  const paint = () => { const list = pick();
+    box.innerHTML = `<button type="button" class="mini frback" data-fb>‹ Amigos</button>
+      <div class="frhead"><span class="frav big">${esc(nm.charAt(0).toUpperCase())}</span><div><h3>${esc(nm)}</h3><small class="muted">${ps.length} ${ps.length === 1 ? 'sitio' : 'sitios'}</small></div></div>
+      <div class="pstats"><div><b>${ps.length}</b><span>Sitios</span></div><div><b>${ps.filter(x => x.e === 'ido').length}</b><span>Ha ido</span></div><div><b>${ps.filter(x => x.f).length}</b><span>Favoritos</span></div></div>
+      <div class="seg frseg">${[['fav', 'Favoritos'], ['ido', 'Ha ido'], ['quiero', 'Quiere ir'], ['all', 'Todos']].map(([k, l]) => `<button type="button" class="${FV.k === k ? 'on' : ''}" data-fk="${k}">${l}</button>`).join('')}</div>
+      <div class="frlist">${list.length ? list.slice(0, 300).map((x, i) => `<button type="button" class="frplace" data-fi="${ps.indexOf(x)}"><b>${esc(x.n)}${S.places.some(p => (x.g && p.g?.placeId === x.g) || (norm(p.name) === norm(x.n) && p.lat != null && near(p, x, 150))) ? ' <span class="tag d">Lo tienes</span>' : ''}</b><small>${esc([x.l, ...(x.t || []).slice(0, 2), x.b || x.c].filter(Boolean).join(' · '))}${x.r ? ` · ${'★'.repeat(x.r)}` : ''}</small></button>`).join('') : `<p class="muted">${d ? 'Nada en esta lista.' : `${esc(nm)} todavía no ha compartido sus sitios. Aparecerán cuando abra Mapetito con la versión nueva.`}</p>`}</div>
+      <button type="button" class="linkdel" data-frm>Quitar de amigos</button>`; };
+  paint();
+  box.onclick = async e => { const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.fb !== undefined) return paintFriends();
+    if (b.dataset.fk) { FV.k = b.dataset.fk; return paint(); }
+    if (b.dataset.frm !== undefined) { try { await Friends.remove(id); await Friends.load(); } catch (err) { return toast('No se pudo: ' + err.message); } return paintFriends(`${nm} ya no está en tus amigos`); }
+    if (b.dataset.fi) { const x = ps[+b.dataset.fi]; if (!x) return; closeDlg(); setTab('explore');
+      if (x.g && gReady()) previewG(x.g, null); else showExt({ source: 'osm', name: x.n, lat: x.lat, lng: x.lng, address: x.a, barrio: x.b, city: x.c, type: x.l, tipos: x.t || [] }, null); }
+  };
+}
+
 function openProfile() {
   const P = S.profile, n = S.places.length, ido = S.places.filter(p => p.estado === 'ido').length, fav = S.places.filter(p => p.fav).length;
   const ini = (P.name || Cloud.sess.email || '?').trim().charAt(0).toUpperCase();
@@ -2060,6 +2160,7 @@ function openProfile() {
     <div class="menu pmenu">
       <button data-pm="lists">${ico.list}<span>Mis listas</span>${CHEV}</button>
       <button data-pm="recs">${ico.people}<span>Quién acierta más</span>${CHEV}</button>
+      <button data-pm="friends">${ico.people}<span>Amigos</span><em class="pbadge" id="frBadge" hidden></em>${CHEV}</button>
       <button data-pm="import">${ico.g}<span>Importar sitios guardados en Google Maps</span>${CHEV}</button>
     </div>
     <button class="btn ghost pout" id="aout">Cerrar sesión</button>
@@ -2075,7 +2176,8 @@ function openProfile() {
     const old = S.profile.avatar; S.profile.avatar = id; save(); if (old) delImg(old);
     Cloud.paint(); openProfile(); };
   $('#dlgBody').onclick = e => { const m = e.target.closest('[data-pm]')?.dataset.pm; if (!m) return; $('#dlgBody').onclick = null;
-    ({ lists: openLists, recs: openRanking, import: openImport })[m](); };
+    ({ lists: openLists, recs: openRanking, import: openImport, friends: openFriends })[m](); };
+  Friends.load().then(() => { const b = $('#frBadge'), n = Friends.incoming().length; if (b && n) { b.hidden = false; b.textContent = n; } }).catch(() => {});
   $('#aout').onclick = async () => { closeDlg(); if (await ask('¿Cerrar sesión?', 'Cerrar sesión')) { Cloud.logout(); toast('Sesión cerrada'); } };
   $('#adel').onclick = async () => { closeDlg();
     if (!await ask('¿Borrar tu cuenta? Se eliminarán de la nube tus sitios, notas y fotos. Lo guardado en este móvil se queda.', 'Borrar cuenta')) return;
