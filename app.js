@@ -963,12 +963,18 @@ bsBody.addEventListener('click', e => {
 });
 
 /* --- vista: resultados de una etiqueta --- */
-/* fila de filtros bajo las etiquetas, visible mientras hay una etiqueta buscada */
+/* botón de filtros (encima del tipo de mapa): se aplican al buscar por etiqueta (Restaurantes, Bares…) */
+const RF_OPTS = [['open', 'Abierto ahora', 1], ['terr', 'Terraza'], ['sol', '☀︎ Terraza al sol'], ['r45', '★ 4,5 o más', 1], ['res', 'Admite reservas', 1]];
 function renderRf() {
-  const el = $('#rfbar'); if (!el) return; el.hidden = !UI.cat; if (!UI.cat) return;
-  const g = gReady(), c = (k, l) => `<button class="chip cat rf${RF[k] ? ' on' : ''}" data-rf="${k}">${l}</button>`;
-  el.innerHTML = `${g ? c('open', 'Abierto ahora') : ''}${c('terr', 'Terraza')}${RF.terr ? c('sol', '☀︎ Al sol') : ''}${g ? c('r45', '★ 4,5 o más') + c('res', 'Admite reservas') : ''}`;
+  const n = Object.values(RF).filter(Boolean).length, btn = $('#rfBtn');
+  if (btn) { btn.classList.toggle('on', !!n); $('#rfN').hidden = !n; $('#rfN').textContent = n; }
+  const el = $('#rfpanel'); if (!el || el.hidden) return; const g = gReady();
+  el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => g || !o[2]).map(([k, l]) => `<button type="button" class="check${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>`).join('')}</div>
+    <p class="rfnote">${UI.cat ? 'Se aplican a la búsqueda de ahora.' : 'Elige una etiqueta (Restaurantes, Bares…) para ver los sitios de la zona con estos filtros.'}</p>${n ? '<button type="button" class="mini" data-rfclear>Quitar filtros</button>' : ''}`;
 }
+function closeRf() { $('#rfpanel').hidden = true; $('#rfBtn').setAttribute('aria-expanded', 'false'); }
+$('#rfBtn').onclick = () => { const el = $('#rfpanel'); if (!el.hidden) return closeRf(); closeLayers(); el.hidden = false; $('#rfBtn').setAttribute('aria-expanded', 'true'); renderRf(); };
+document.addEventListener('click', e => { if (!$('#rfpanel').hidden && !e.composedPath().some(n => n.id === 'rfpanel' || n.id === 'rfBtn')) closeRf(); });
 function showResults(state, keep) {
   const R = UI.res; if (!R) return; UI.view = 'results'; UI.back = null; UI.pid = null; M.clearTemp();
   const all = R.items, it = all && all.filter(rfSun), busySun = RF.terr && RF.sol && all && all.some(r => r.lat != null && !SUN.has(sunKey(r)));
@@ -980,11 +986,13 @@ function showResults(state, keep) {
     ${r.address ? `<div class="meta">${esc(r.address)}</div>` : ''}</div></button>`).join('')}</div>`
     : `<div class="empty"><h3>Nada por aquí</h3><p>${Object.values(RF).some(Boolean) ? 'Prueba a quitar algún filtro o mueve el mapa.' : 'Mueve el mapa o prueba otra etiqueta.'}</p></div>`), state, keep);
 }
-$('#rfbar').addEventListener('click', e => {
-  const b = e.target.closest('[data-rf]'); if (!b || !UI.cat) return;
-  const k = b.dataset.rf; RF[k] = !RF[k]; if (k === 'terr' && !RF.terr) RF.sol = false; renderRf();
-  if (!UI.res?.items) return catSearch(UI.cat);
-  if (k === 'sol') { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); showResults(UI.state, true); rsunQueue(); }
+$('#rfpanel').addEventListener('click', e => {
+  const b = e.target.closest('[data-rf],[data-rfclear]'); if (!b) return;
+  const k = b.dataset.rf, terr0 = RF.terr;
+  if (b.dataset.rfclear !== undefined) Object.keys(RF).forEach(x => RF[x] = false);
+  else { RF[k] = !RF[k]; if (k === 'terr' && !RF.terr) RF.sol = false; if (k === 'sol' && RF.sol) RF.terr = true; }
+  renderRf(); if (!UI.cat) return;
+  if (k === 'sol' && RF.terr === terr0 && UI.res?.items) { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); if (UI.view === 'results') showResults(UI.state, true); rsunQueue(); }
   else catSearch(UI.cat);
 });
 
@@ -1435,7 +1443,7 @@ function renderLayers() {
   $('#layers').innerHTML = `<h4>Tipo de mapa</h4><div class="lopts">${LAYERS.map(l => `<button class="lopt${cur === l.k ? ' on' : ''}" data-layer="${l.k}"><span class="lthumb ${l.k}"></span>${l.label}</button>`).join('')}</div>`;
 }
 function closeLayers() { $('#layers').hidden = true; $('#layerBtn').setAttribute('aria-expanded', 'false'); }
-$('#layerBtn').onclick = () => { const el = $('#layers'); if (!el.hidden) return closeLayers(); renderLayers(); el.hidden = false; $('#layerBtn').setAttribute('aria-expanded', 'true'); };
+$('#layerBtn').onclick = () => { const el = $('#layers'); if (!el.hidden) return closeLayers(); closeRf(); renderLayers(); el.hidden = false; $('#layerBtn').setAttribute('aria-expanded', 'true'); };
 $('#layers').addEventListener('click', e => { const b = e.target.closest('[data-layer]'); if (!b) return; S.settings.layer = b.dataset.layer; save(); M.applyLayer(); renderLayers(); setTimeout(closeLayers, 200); });
 
 /* ============ hojas y diálogos ============ */

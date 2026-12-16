@@ -30,12 +30,13 @@
   </div>
   <div id="sugg" class="sugg" hidden></div>
   <div class="cats" id="cats"></div>
-  <div class="cats rfbar" id="rfbar" hidden></div>
   <button class="area-btn" id="areaBtn" hidden>Buscar en esta zona</button>
   <div class="map-ctrls">
+    <button class="fab-s rfb" id="rfBtn" aria-label="Filtros" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm3 6h12v2H6zm4 6h4v2h-4z"/></svg><em id="rfN" hidden></em></button>
     <button class="fab-s" id="layerBtn" aria-label="Tipo de mapa" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m12 18.5-7.4-5.7L3 14.1l9 7 9-7-1.6-1.3zM12 16l7.4-5.7L21 9l-9-7-9 7 1.6 1.3z"/></svg></button>
     <button class="fab-s loc" id="locBtn" aria-label="Mi ubicación"><svg viewBox="0 0 24 24"><path class="ring" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 3h-2.1A7 7 0 0 0 13 5.1V3h-2v2.1A7 7 0 0 0 5.1 11H3v2h2.1a7 7 0 0 0 5.9 5.9V21h2v-2.1a7 7 0 0 0 5.9-5.9H21zm-9 6a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/></svg></button>
     <div id="layers" class="layers" hidden></div>
+    <div id="rfpanel" class="layers rfpanel" hidden></div>
   </div>
 </header>
 
