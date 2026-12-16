@@ -31,7 +31,10 @@ alter table public.perfil_publico enable row level security;
 alter table public.amistades enable row level security;
 grant select, insert, update on public.perfiles to authenticated;
 grant select, insert, update on public.perfil_publico to authenticated;
-grant select, insert, update, delete on public.amistades to authenticated;
+grant select, insert, delete on public.amistades to authenticated;
+-- de una solicitud solo se puede cambiar el estado (aceptarla), nunca quién la envía o la recibe
+revoke update on public.amistades from authenticated;
+grant update (estado) on public.amistades to authenticated;
 
 create or replace function public.relacionados(a uuid, b uuid, solo_aceptada boolean) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -62,7 +65,7 @@ create policy "amistad: ver" on public.amistades for select to authenticated usi
 drop policy if exists "amistad: pedir" on public.amistades;
 create policy "amistad: pedir" on public.amistades for insert to authenticated with check (de = auth.uid() and estado = 'pendiente');
 drop policy if exists "amistad: aceptar" on public.amistades;
-create policy "amistad: aceptar" on public.amistades for update to authenticated using (para = auth.uid()) with check (para = auth.uid());
+create policy "amistad: aceptar" on public.amistades for update to authenticated using (para = auth.uid()) with check (para = auth.uid() and estado = 'aceptada');
 drop policy if exists "amistad: quitar" on public.amistades;
 create policy "amistad: quitar" on public.amistades for delete to authenticated using (auth.uid() in (de, para));
 
