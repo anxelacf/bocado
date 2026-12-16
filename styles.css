@@ -646,3 +646,7 @@ body.kb #pform .actions.float{padding-bottom:10px}
 .rflist{display:flex;flex-direction:column;gap:6px}
 .rfnote{font-size:12.5px;color:var(--mute);margin:10px 2px 2px;line-height:1.35}
 .rfpanel .mini{padding-left:2px}
+.rflist .sunbox{margin:2px 0 4px;padding:4px 2px 2px;border-top:0}
+.rflist .when{margin-top:4px}
+.rflist .sunnote{margin-top:6px}
+.rfpanel{max-height:calc(100vh - 220px);overflow:auto}
