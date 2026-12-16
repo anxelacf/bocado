@@ -791,6 +791,10 @@ const CATS = [
   { k: 'helado', label: 'Heladerías', one: 'Heladería', g: { q: 'heladerías', t: 'ice_cream_shop' }, osm: ['nwr["amenity"="ice_cream"]'] },
 ].map(c => Object.assign(c, { ico: CICO[c.k] }));
 const LOCALES = CATS.map(c => c.one);
+/* búsqueda sin etiqueta: todos los sitios de comer y beber de la zona (la usan los filtros del mapa) */
+const CAT_ALL = { k: 'all', label: 'En esta zona', one: 'Sitio', g: { q: 'restaurantes bares cafeterías' }, osm: ['nwr["amenity"~"^(restaurant|bar|pub|cafe|fast_food|ice_cream|biergarten)$"]'], ico: CICO.rest };
+const catOf = k => k === 'all' ? CAT_ALL : CATS.find(x => x.k === k);
+const rfOn = () => Object.values(RF).some(Boolean);
 const locIco = p => { const l = (p.locales || [])[0]; const c = l && CATS.find(x => x.one === l); return c && c.k !== 'rest' ? c.ico : ''; };
 const CUIS = { spanish: 'Española', italian: 'Italiana', pizza: 'Pizza', burger: 'Hamburguesas', japanese: 'Japonesa', sushi: 'Japonesa', chinese: 'China', asian: 'Asiática', mexican: 'Mexicana', peruvian: 'Peruana', indian: 'India', seafood: 'Marisco', regional: 'Regional', kebab: 'Kebab', steak_house: 'Carne', barbecue: 'Brasa', mediterranean: 'Mediterránea' };
 async function osmCat(c) {
@@ -836,7 +840,7 @@ function renderCats() {
   $('#cats').innerHTML = CATS.map(c => `<button class="chip cat${UI.cat === c.k ? ' on' : ''}" data-cat="${c.k}">${c.ico}${c.label}</button>`).join(''); renderRf();
 }
 async function catSearch(k) {
-  const c = CATS.find(x => x.k === k); if (!c || !M.map) return;
+  const c = catOf(k); if (!c || !M.map) return;
   if (M.zoom() < 12) return toast('Acerca un poco más el mapa para buscar en esa zona');
   UI.cat = k; renderCats(); $('#areaBtn').hidden = true; const seq = ++UI.catSeq;
   UI.res = { cat: c, items: null }; M.setResults([], c); setTab('explore'); showResults(UI.view === 'results' && UI.state !== 'hidden' ? UI.state : 'peek', UI.view === 'results');
@@ -970,7 +974,7 @@ function renderRf() {
   if (btn) { btn.classList.toggle('on', !!n); $('#rfN').hidden = !n; $('#rfN').textContent = n; }
   const el = $('#rfpanel'); if (!el || el.hidden) return; const g = gReady();
   el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => g || !o[2]).map(([k, l]) => `<button type="button" class="check${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>`).join('')}</div>
-    <p class="rfnote">${UI.cat ? 'Se aplican a la búsqueda de ahora.' : 'Elige una etiqueta (Restaurantes, Bares…) para ver los sitios de la zona con estos filtros.'}</p>${n ? '<button type="button" class="mini" data-rfclear>Quitar filtros</button>' : ''}`;
+    ${n ? '<button type="button" class="mini" data-rfclear>Quitar filtros</button>' : ''}`;
 }
 function closeRf() { $('#rfpanel').hidden = true; $('#rfBtn').setAttribute('aria-expanded', 'false'); }
 $('#rfBtn').onclick = () => { const el = $('#rfpanel'); if (!el.hidden) return closeRf(); closeLayers(); el.hidden = false; $('#rfBtn').setAttribute('aria-expanded', 'true'); renderRf(); };
@@ -991,7 +995,10 @@ $('#rfpanel').addEventListener('click', e => {
   const k = b.dataset.rf, terr0 = RF.terr;
   if (b.dataset.rfclear !== undefined) Object.keys(RF).forEach(x => RF[x] = false);
   else { RF[k] = !RF[k]; if (k === 'terr' && !RF.terr) RF.sol = false; if (k === 'sol' && RF.sol) RF.terr = true; }
-  renderRf(); if (!UI.cat) return;
+  renderRf();
+  /* sin etiqueta: se buscan todos los sitios de la zona del mapa que cumplen los filtros */
+  if (!rfOn()) { if (UI.cat === 'all') { clearCat(); if (UI.view === 'results') { UI.view = null; bsSet('hidden'); } } return; }
+  if (!UI.cat) return catSearch('all');
   if (k === 'sol' && RF.terr === terr0 && UI.res?.items) { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); if (UI.view === 'results') showResults(UI.state, true); rsunQueue(); }
   else catSearch(UI.cat);
 });
@@ -1396,7 +1403,7 @@ $('#sugg').addEventListener('click', e => {
   else if (b.dataset.sadd !== undefined) openForm(null, { name: q });
 });
 $('#cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
-  if (UI.cat === b.dataset.cat) { clearCat(); if (UI.view === 'results') { UI.view = null; bsSet('hidden'); } } else catSearch(b.dataset.cat); });
+  if (UI.cat === b.dataset.cat) { if (rfOn()) return catSearch('all'); clearCat(); if (UI.view === 'results') { UI.view = null; bsSet('hidden'); } } else catSearch(b.dataset.cat); });
 $('#areaBtn').onclick = () => UI.cat && catSearch(UI.cat);
 
 /* ============ mi ubicación ============ */
