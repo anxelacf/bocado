@@ -832,7 +832,7 @@ function rsunQueue() {
   rsunJob = (async () => { for (const r of todo) { const k = sunKey(r);
     try { const s = sunPos(sunTime(), r.lat, r.lng); SUN.set(k, s.alt < 2 ? { sun: false, night: true } : sunAt(r.lat, r.lng, sunTime(), await buildingsNear(r.lat, r.lng))); }
     catch (e) { SUN.set(k, { err: true }); setTimeout(() => SUN.delete(k), 60000); } } })()
-    .finally(() => { rsunJob = null; if (UI.view === 'results') { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); showResults(UI.state, true); } });
+    .finally(() => { rsunJob = null; renderRf(); if (UI.view === 'results') { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); showResults(UI.state, true); } });
 }
 const near = (a, b, m = 60) => { const dy = (a.lat - b.lat) * 111320, dx = (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180); return Math.hypot(dx, dy) < m; };
 const findSaved = r => S.places.find(p => (r.gid && p.g?.placeId === r.gid) || (p.lat != null && norm(p.name) === norm(r.name) && near(p, r, 150)));
@@ -973,7 +973,11 @@ function renderRf() {
   const n = Object.values(RF).filter(Boolean).length, btn = $('#rfBtn');
   if (btn) { btn.classList.toggle('on', !!n); $('#rfN').hidden = !n; $('#rfN').textContent = n; }
   const el = $('#rfpanel'); if (!el || el.hidden) return; const g = gReady();
-  el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => g || !o[2]).map(([k, l]) => `<button type="button" class="check${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>`).join('')}</div>
+  const items = UI.res?.items || [], busy = RF.sol ? items.filter(r => r.lat != null && !SUN.has(sunKey(r))).length : 0;
+  const s0 = RF.sol && sunPos(sunTime(), M.center?.().lat ?? 40.4, M.center?.().lng ?? -3.7);
+  const solBox = RF.sol ? `<div class="sunbox"><label class="when"><span>A esta hora</span><input type="datetime-local" id="rfwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button type="button" class="mini" data-rfnow>Ahora</button>' : ''}</label>
+    <p class="sunnote">${s0 && s0.alt < 2 ? 'A esa hora el sol ya no está: todas las terrazas estarán a la sombra.' : busy ? `Mirando el sol en ${busy} ${busy === 1 ? 'terraza' : 'terrazas'}…` : 'Calculado con la posición del sol y la altura de los edificios de alrededor; no cuenta nubes ni toldos.'}</p></div>` : '';
+  el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => (g || !o[2]) && (o[0] !== 'sol' || RF.terr)).map(([k, l]) => `<button type="button" class="check${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>${k === 'sol' ? solBox : ''}`).join('')}</div>
     ${n ? '<button type="button" class="mini" data-rfclear>Quitar filtros</button>' : ''}`;
 }
 function closeRf() { $('#rfpanel').hidden = true; $('#rfBtn').setAttribute('aria-expanded', 'false'); }
@@ -990,7 +994,11 @@ function showResults(state, keep) {
     ${r.address ? `<div class="meta">${esc(r.address)}</div>` : ''}</div></button>`).join('')}</div>`
     : `<div class="empty"><h3>Nada por aquí</h3><p>${Object.values(RF).some(Boolean) ? 'Prueba a quitar algún filtro o mueve el mapa.' : 'Mueve el mapa o prueba otra etiqueta.'}</p></div>`), state, keep);
 }
+/* otra hora para el sol: se recalcula qué terrazas de la búsqueda quedan al sol */
+function rfSunRedo() { renderRf(); renderAll(); if (UI.res?.items) { M.setResults(UI.res.items.filter(rfSun), UI.res.cat); if (UI.view === 'results') showResults(UI.state, true); rsunQueue(); } }
+$('#rfpanel').addEventListener('change', e => { if (e.target.id === 'rfwhen' && e.target.value) { F.when = new Date(e.target.value).getTime(); rfSunRedo(); } });
 $('#rfpanel').addEventListener('click', e => {
+  if (e.target.closest('[data-rfnow]')) { F.when = null; return rfSunRedo(); }
   const b = e.target.closest('[data-rf],[data-rfclear]'); if (!b) return;
   const k = b.dataset.rf, terr0 = RF.terr;
   if (b.dataset.rfclear !== undefined) Object.keys(RF).forEach(x => RF[x] = false);
