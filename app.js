@@ -851,7 +851,8 @@ async function catSearch(k) {
   M.setResults(items.filter(rfSun), c); rsunQueue();
   if (UI.view === 'results') showResults(UI.state);
   /* encuadra los resultados en la parte del mapa que se ve */
-  if (items.length > 1) { UI.fitting = true; M.fit(items); setTimeout(() => { UI.fitting = false; UI.resCenter = M.center(); UI.resZoom = M.zoom(); }, 900); }
+  /* con filtros puestos el mapa se queda quieto: solo se marcan los sitios que cumplen */
+  if (items.length > 1 && !rfOn()) { UI.fitting = true; M.fit(items); setTimeout(() => { UI.fitting = false; UI.resCenter = M.center(); UI.resZoom = M.zoom(); }, 900); }
 }
 function clearCat() { UI.cat = null; UI.res = null; UI.catSeq++; renderCats(); $('#areaBtn').hidden = true; M.setResults([]); }
 function mapMoved() {
