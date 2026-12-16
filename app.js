@@ -969,7 +969,7 @@ bsBody.addEventListener('click', e => {
 
 /* --- vista: resultados de una etiqueta --- */
 /* botón de filtros (encima del tipo de mapa): se aplican al buscar por etiqueta (Restaurantes, Bares…) */
-const RF_OPTS = [['open', 'Abierto ahora', 1], ['terr', 'Terraza'], ['sol', '☀︎ Terraza al sol'], ['r45', '★ 4,5 o más', 1], ['res', 'Admite reservas', 1]];
+const RF_OPTS = [['open', 'Abierto ahora', 1], ['terr', 'Terraza'], ['sol', '☀︎ Al sol'], ['r45', '★ 4,5 o más', 1], ['res', 'Admite reservas', 1]];
 function renderRf() {
   const n = Object.values(RF).filter(Boolean).length, btn = $('#rfBtn');
   if (btn) { btn.classList.toggle('on', !!n); $('#rfN').hidden = !n; $('#rfN').textContent = n; }
@@ -978,7 +978,7 @@ function renderRf() {
   const s0 = RF.sol && sunPos(sunTime(), M.center?.().lat ?? 40.4, M.center?.().lng ?? -3.7);
   const solBox = RF.sol ? `<div class="sunbox"><label class="when"><span>A esta hora</span><input type="datetime-local" id="rfwhen" value="${localDT(F.when || Date.now())}">${F.when ? '<button type="button" class="mini" data-rfnow>Ahora</button>' : ''}</label>
     <p class="sunnote">${s0 && s0.alt < 2 ? 'A esa hora el sol ya no está: todas las terrazas estarán a la sombra.' : busy ? `Mirando el sol en ${busy} ${busy === 1 ? 'terraza' : 'terrazas'}…` : 'Calculado con la posición del sol y la altura de los edificios de alrededor; no cuenta nubes ni toldos.'}</p></div>` : '';
-  el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => (g || !o[2]) && (o[0] !== 'sol' || RF.terr)).map(([k, l]) => `<button type="button" class="check${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>${k === 'sol' ? solBox : ''}`).join('')}</div>
+  el.innerHTML = `<h4>Filtrar sitios del mapa</h4><div class="rflist">${RF_OPTS.filter(o => (g || !o[2]) && (o[0] !== 'sol' || RF.terr)).map(([k, l]) => `<button type="button" class="check${k === 'sol' ? ' sub' : ''}${RF[k] ? ' on' : ''}" data-rf="${k}"><i></i>${l}</button>${k === 'sol' ? solBox : ''}`).join('')}</div>
     ${n ? '<button type="button" class="mini" data-rfclear>Quitar filtros</button>' : ''}`;
 }
 function closeRf() { $('#rfpanel').hidden = true; $('#rfBtn').setAttribute('aria-expanded', 'false'); }
