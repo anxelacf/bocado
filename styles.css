@@ -655,3 +655,7 @@ body.kb #pform .actions.float{padding-bottom:10px}
 .rflist .check.sub i{width:16px;height:16px;border-radius:5px}
 .rflist .check.sub.on i::after{width:4px;height:8px}
 .rflist .check.sub + .sunbox{margin-left:22px}
+/* Apple Maps: grupos de chinchetas y logo/avisos legales por encima de la barra de pestañas */
+.mkcl{width:40px;height:40px;border-radius:50%;background:rgba(var(--tom-rgb),.2);display:grid;place-items:center}
+.mkcl b{width:30px;height:30px;border-radius:50%;background:var(--tom);color:var(--on-tom);font:700 14px var(--round);display:grid;place-items:center}
+#map[data-kind="apple"] .mk-controls-container{bottom:var(--tabh)!important;height:auto!important}
