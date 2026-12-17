@@ -8,5 +8,6 @@ window.MAPETITO_CLOUD = {
   appRedirect: 'mapetito://login',  // vuelta a la app tras entrar con Google
   shareUrl: 'https://anxelacf.github.io/bocado/',  // enlace al compartir un sitio
   appStoreUrl: '',  // poner aquí el enlace de la App Store cuando esté publicada
-  gmapsKey: 'AIzaSyCWjsdf4-b_xYdVGXPNooNtp9MhKu8FD1s',  // clave de Google Maps para todos (restringida a Mapetito en Google Cloud)
+  appleMapsToken: '',  // token de Apple Maps (MapKit JS) de developer.apple.com: el mapa de fondo, gratis
+  gmapsKey: 'AIzaSyCWjsdf4-b_xYdVGXPNooNtp9MhKu8FD1s',  // clave de Google para los datos de los locales (fotos, horarios, reseñas); ya no pinta el mapa
 };

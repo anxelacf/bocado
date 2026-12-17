@@ -523,20 +523,27 @@ function gThumbs(root) {
 }
 function renderAll() { if (UI.view === 'saved') { renderQuick(); renderList(); } renderFilters(); M.setMarkers(filtered()); }
 
-/* ============ mapa: Leaflet (OpenStreetMap) o Google Maps ============ */
+/* ============ mapa: Apple Maps (MapKit JS) o, si no hay token, Leaflet (Esri / OpenStreetMap) ============ */
+/* Google ya no pinta el mapa (cobraba cada carga): solo se usa para los datos de los locales */
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
 const ESRI = (path, o = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`, Object.assign({ maxZoom: 20, maxNativeZoom: 19, attribution: 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap' }, o));
 const DARK_LABELS = () => ESRI('Canvas/World_Dark_Gray_Reference', { maxNativeZoom: 16 });
 const LAYERS = [
-  { k: 'std', label: 'Estándar', g: 'roadmap', make: dark => dark ? [ESRI('Canvas/World_Dark_Gray_Base', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Street_Map')] },
-  { k: 'sat', label: 'Satélite', g: 'hybrid', make: () => [ESRI('World_Imagery', { attribution: '&copy; Esri, Maxar, Earthstar Geographics' }), ESRI('Reference/World_Boundaries_and_Places', { maxNativeZoom: 18 })] },
-  { k: 'relief', label: 'Relieve', g: 'terrain', make: dark => dark ? [ESRI('Elevation/World_Hillshade_Dark', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Topo_Map')] },
+  { k: 'std', label: 'Estándar', a: 'Standard', make: dark => dark ? [ESRI('Canvas/World_Dark_Gray_Base', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Street_Map')] },
+  { k: 'sat', label: 'Satélite', a: 'Hybrid', make: () => [ESRI('World_Imagery', { attribution: '&copy; Esri, Maxar, Earthstar Geographics' }), ESRI('Reference/World_Boundaries_and_Places', { maxNativeZoom: 18 })] },
+  { k: 'relief', label: 'Relieve', make: dark => dark ? [ESRI('Elevation/World_Hillshade_Dark', { maxNativeZoom: 16 }), DARK_LABELS()] : [ESRI('World_Topo_Map')] },
 ];
+/* Apple Maps no tiene relieve: ahí solo se ofrecen Estándar y Satélite */
+const mapLayers = () => M.kind === 'apple' ? LAYERS.filter(l => l.a) : LAYERS;
+/* token de Apple Maps (MapKit JS), de config.js */
+const aToken = () => window.MAPETITO_CLOUD?.appleMapsToken || '';
+const MK = () => window.mapkit;
+const mkC = (lat, lng) => new mapkit.Coordinate(lat, lng);
 const M = {
-  kind: 'leaflet', map: null, layer: null, resLayer: null, tiles: [], markers: new Map(), resMarkers: [], pickCb: null, last: [], me: null, meAcc: null, tmp: null,
+  kind: 'leaflet', map: null, layer: null, resLayer: null, tiles: [], markers: new Map(), resMarkers: [], pickCb: null, last: [], me: null, meAcc: null, tmp: null, gOk: false,
   async init() {
     const v = S.settings.view || { lat: 40.4168, lng: -3.7038, z: 6 };
-    if (gKey()) { try { await this.initGoogle(v); return; } catch (e) { console.warn(e); toast('No se pudo cargar Google Maps. Revisa la clave en Ajustes.'); } }
+    if (aToken()) { try { await this.initApple(v); this.loadGPlaces(); return; } catch (e) { console.warn(e); toast('No se pudo cargar Apple Maps. Uso el mapa básico.'); } }
     this.kind = 'leaflet';
     const map = this.map = L.map('map', { zoomControl: false, attributionControl: false }).setView([v.lat, v.lng], v.z);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
@@ -548,41 +555,108 @@ const M = {
     map.on('contextmenu', e => mapHold(e.latlng.lat, e.latlng.lng));
     map.on('dragstart', () => Loc.unfollow());
     map.on('moveend', () => { const c = map.getCenter(); S.settings.view = { lat: c.lat, lng: c.lng, z: map.getZoom() }; save(); mapMoved(); });
+    this.loadGPlaces();
   },
   applyLayer() {
-    const L0 = LAYERS.find(x => x.k === S.settings.layer) || LAYERS[0];
-    if (this.kind === 'google') { this.map?.setMapTypeId(L0.g); return; }
+    const L0 = mapLayers().find(x => x.k === S.settings.layer) || LAYERS[0];
+    $('#map').dataset.layer = L0.k;
+    if (this.kind === 'apple') {
+      if (!this.map) return;
+      this.map.mapType = mapkit.Map.MapTypes[L0.a] || mapkit.Map.MapTypes.Standard;
+      this.map.colorScheme = darkMQ.matches ? mapkit.Map.ColorSchemes.Dark : mapkit.Map.ColorSchemes.Light;
+      return;
+    }
     this.tiles.forEach(t => t.remove());
     this.tiles = L0.make(darkMQ.matches);
     this.tiles.forEach(t => t.addTo(this.map));
-    $('#map').dataset.layer = L0.k;
   },
-  loadGoogleScript() {
-    return new Promise((res, rej) => {
+  /* Google Places (fotos, horarios, reseñas, búsqueda): se carga la librería sin pintar ningún mapa de Google */
+  loadGPlaces() {
+    if (!gKey() || this.gOk) return;
+    new Promise((res, rej) => {
       if (window.google?.maps?.importLibrary) return res();
       window.__gmok = res; const s = document.createElement('script');
       s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(gKey())}&v=weekly&language=es&region=ES&loading=async&callback=__gmok`;
       s.onerror = rej; document.head.append(s); setTimeout(() => rej(new Error('timeout')), 15000);
+    }).then(() => { this.gOk = true; gThumbs($('#list')); }).catch(e => console.warn('Google Places', e));
+  },
+  /* ---- Apple Maps ---- */
+  loadApple() {
+    return new Promise((res, rej) => {
+      const ready = () => {
+        let done = false; const fin = (ok, e) => { if (done) return; done = true; ok ? res() : rej(e); };
+        mapkit.addEventListener('configuration-change', e => { if (e.status === 'Initialized' || e.status === 'Refreshed') fin(true); });
+        mapkit.addEventListener('error', e => { console.warn('MapKit', e.status); fin(false, new Error('MapKit ' + e.status)); });
+        mapkit.init({ authorizationCallback: done => done(aToken()), language: 'es' });
+        setTimeout(() => fin(false, new Error('timeout')), 15000);
+      };
+      if (MK()?.Map) return ready();
+      window.__mkok = ready; const s = document.createElement('script');
+      s.src = 'https://cdn.apple-mapkit.com/mk/5.x.x/mapkit.core.js'; s.crossOrigin = 'anonymous'; s.async = true;
+      s.dataset.callback = '__mkok'; s.dataset.libraries = 'map,annotations,overlays,services';
+      s.onerror = rej; document.head.append(s); setTimeout(() => rej(new Error('timeout')), 15000);
     });
   },
-  async initGoogle(v) {
-    await this.loadGoogleScript();
-    const { Map } = await google.maps.importLibrary('maps');
-    const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
-    this.AME = AdvancedMarkerElement;
-    this.kind = 'google';
-    const L0 = LAYERS.find(x => x.k === S.settings.layer) || LAYERS[0];
-    this.map = new Map($('#map'), { center: { lat: v.lat, lng: v.lng }, zoom: v.z, mapId: 'DEMO_MAP_ID', mapTypeId: L0.g, colorScheme: google.maps.ColorScheme?.FOLLOW_SYSTEM || 'FOLLOW_SYSTEM', disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: true });
-    this.map.addListener('click', e => {
-      if (this.pickCb && e.latLng) { e.stop?.(); this.pickCb(e.latLng.lat(), e.latLng.lng(), e.placeId); return; }
-      if (e.placeId) { e.stop?.(); previewG(e.placeId, backFor()); return; }
-      if (e.latLng) mapTap(e.latLng.lat(), e.latLng.lng());
+  async initApple(v) {
+    await this.loadApple();
+    this.kind = 'apple';
+    const FV = mapkit.FeatureVisibility;
+    const map = this.map = new mapkit.Map($('#map'), {
+      showsCompass: FV.Hidden, showsScale: FV.Hidden, showsZoomControl: false, showsMapTypeControl: false, showsUserLocationControl: false,
+      showsPointsOfInterest: true, isRotationEnabled: false, isScrollEnabled: true, isZoomEnabled: true,
     });
-    this.map.addListener('contextmenu', e => { if (e.latLng) mapHold(e.latLng.lat(), e.latLng.lng()); });
-    this.map.addListener('dragstart', () => Loc.unfollow());
-    setTimeout(() => gThumbs($('#list')), 0);
-    this.map.addListener('idle', () => { const c = this.map.getCenter(); S.settings.view = { lat: c.lat(), lng: c.lng(), z: this.map.getZoom() }; save(); mapMoved(); });
+    if (mapkit.MapFeatureType) map.selectableMapFeatures = [mapkit.MapFeatureType.PointOfInterest];
+    map.region = this.regionFor(v.lat, v.lng, v.z);
+    $('#map').dataset.kind = 'apple';
+    this.applyLayer();
+    darkMQ.addEventListener?.('change', () => this.applyLayer());
+    /* grupos de chinchetas cuando están muy juntas */
+    map.annotationForCluster = c => {
+      if (c.clusteringIdentifier !== 'mine') return c;
+      const a = new mapkit.Annotation(c.coordinate, () => this.el(`<div class="mkcl"><b>${c.memberAnnotations.length}</b></div>`), { anchorOffset: new DOMPoint(0, 20), calloutEnabled: false });
+      a._members = c.memberAnnotations; return a;
+    };
+    map.addEventListener('select', e => this.onSelect(e));
+    map.addEventListener('single-tap', e => { const t = Date.now(); setTimeout(() => { if (this._selAt && Math.abs(this._selAt - t) < 400) return; const c = this.pageToCoord(e); if (c) mapTap(c.lat, c.lng); }, 80); });
+    map.addEventListener('long-press', e => { const c = this.pageToCoord(e); if (c) mapHold(c.lat, c.lng); });
+    map.addEventListener('scroll-start', () => Loc.unfollow());
+    map.addEventListener('region-change-end', () => { const c = this.center(); S.settings.view = { lat: c.lat, lng: c.lng, z: this.zoom() }; save(); mapMoved(); });
   },
+  pageToCoord(e) { try { const c = this.map.convertPointOnPageToCoordinate(e.pointOnPage); return { lat: c.latitude, lng: c.longitude }; } catch (x) { return null; } },
+  onSelect(e) {
+    const a = e.annotation || e.mapFeatureAnnotation; if (!a) return;
+    this._selAt = Date.now();
+    setTimeout(() => { a.selected = false; }, 0);
+    if (a._members) return this.fitBox(a._members.map(m => ({ lat: m.coordinate.latitude, lng: m.coordinate.longitude })), 30, 18);
+    if (a._cb) return a._cb();
+    /* un local del propio mapa de Apple (restaurante, bar…) */
+    const lat = a.coordinate.latitude, lng = a.coordinate.longitude, name = a.title || '';
+    if (this.pickCb) return this.pickCb(lat, lng);
+    if (!name) return mapTap(lat, lng);
+    poiTap(name, lat, lng);
+  },
+  /* zoom «tipo Google» (0-20) <-> región de MapKit */
+  size() { const r = $('#map').getBoundingClientRect(); return { w: r.width || innerWidth, h: r.height || innerHeight }; },
+  regionFor(lat, lng, z) {
+    const { w, h } = this.size(), lngD = 360 * w / (256 * 2 ** z), latD = lngD * (h / w) * Math.cos(lat * Math.PI / 180);
+    return new mapkit.CoordinateRegion(mkC(lat, lng), new mapkit.CoordinateSpan(latD, lngD));
+  },
+  latPerPx(lat, z) { return 360 / (256 * 2 ** z) * Math.cos(lat * Math.PI / 180); },
+  /* encuadra unos puntos dejando libre la barra de arriba y la hoja de abajo */
+  fitBox(pts, side, maxZ, top, bot) {
+    if (top == null) top = $('#topbar').getBoundingClientRect().bottom + 20;
+    if (bot == null) bot = areaH() - Math.min(bsY(UI.state), areaH()) + 30;
+    const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng), n = Math.max(...lats), s = Math.min(...lats), e = Math.max(...lngs), w0 = Math.min(...lngs);
+    const { w, h } = this.size(), cl = (n + s) / 2, cos = Math.cos(cl * Math.PI / 180);
+    const W = Math.max(60, w - 2 * side), H = Math.max(60, h - top - bot);
+    const zW = Math.log2(360 * W / 256 / Math.max(e - w0, 1e-6)), zH = Math.log2(360 * H / 256 / Math.max((n - s) / cos, 1e-6));
+    const z = Math.min(zW, zH, maxZ);
+    this.map.setRegionAnimated(this.regionFor(cl + (top - bot) / 2 * this.latPerPx(cl, z), (e + w0) / 2, z), true);
+  },
+  ann(lat, lng, html, h, o = {}) {
+    return new mapkit.Annotation(mkC(lat, lng), () => this.el(html), Object.assign({ calloutEnabled: false, animates: false, anchorOffset: new DOMPoint(0, h) }, o));
+  },
+  /* ---- común ---- */
   el(html) { const d = document.createElement('div'); d.innerHTML = html; return d.firstChild; },
   setMarkers(items) {
     this.last = items;
@@ -594,10 +668,11 @@ const M = {
         const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: PIN(colOf(p), p.fav, p.id === selId, locIco(p)), className: '', iconSize: [36, 44], iconAnchor: [18, 43] }), title: p.name, zIndexOffset: p.id === selId ? 1000 : 0 });
         m.on('click', click(p)); this.layer.addLayer(m); }
     } else {
-      for (const m of this.markers.values()) m.map = null; this.markers.clear();
+      this.map.removeAnnotations([...this.markers.values()]); this.markers.clear();
       for (const p of items) { if (p.lat == null) continue;
-        const m = new this.AME({ map: this.map, position: { lat: p.lat, lng: p.lng }, content: this.el(PIN(colOf(p), p.fav, p.id === selId, locIco(p))), title: p.name, zIndex: p.id === selId ? 999 : 1, gmpClickable: true });
-        m.addListener('click', click(p)); this.markers.set(p.id, m); }
+        const a = this.ann(p.lat, p.lng, PIN(colOf(p), p.fav, p.id === selId, locIco(p)), 1, { title: p.name, clusteringIdentifier: p.id === selId ? null : 'mine', displayPriority: p.id === selId ? mapkit.Annotation.DisplayPriority.Required : mapkit.Annotation.DisplayPriority.High });
+        a._cb = click(p); this.markers.set(p.id, a); }
+      this.map.addAnnotations([...this.markers.values()]);
     }
   },
   /* resultados de una etiqueta (bares, cafeterías…) */
@@ -606,8 +681,9 @@ const M = {
     const html = (r, i) => `<div class="rpin${r.saved ? ' saved' : ''}" data-i="${i}">${cat ? cat.ico : ''}</div>`;
     if (this.kind === 'leaflet') { this.resLayer.clearLayers();
       items.forEach((r, i) => { const m = L.marker([r.lat, r.lng], { icon: L.divIcon({ html: html(r, i), className: '', iconSize: [28, 28], iconAnchor: [14, 14] }), title: r.name }); m.on('click', () => openResult(i)); this.resLayer.addLayer(m); });
-    } else { this.resMarkers.forEach(m => m.map = null);
-      this.resMarkers = items.map((r, i) => { const m = new this.AME({ map: this.map, position: { lat: r.lat, lng: r.lng }, content: this.el(html(r, i)), title: r.name, gmpClickable: true }); m.addListener('click', () => openResult(i)); return m; });
+    } else { this.map.removeAnnotations(this.resMarkers);
+      this.resMarkers = items.map((r, i) => { const a = this.ann(r.lat, r.lng, html(r, i), 14, { title: r.name }); a._cb = () => openResult(i); return a; });
+      this.map.addAnnotations(this.resMarkers);
     }
   },
   /* chincheta temporal para un sitio que aún no está guardado */
@@ -615,9 +691,9 @@ const M = {
     if (!this.map) return; this.clearTemp(); if (!p || p.lat == null) return;
     const h = PIN('#8ab4ff', false, true);
     if (this.kind === 'leaflet') this.tmp = L.marker([p.lat, p.lng], { icon: L.divIcon({ html: h, className: '', iconSize: [36, 44], iconAnchor: [18, 43] }), zIndexOffset: 2000, interactive: false }).addTo(this.map);
-    else this.tmp = new this.AME({ map: this.map, position: { lat: p.lat, lng: p.lng }, content: this.el(h), zIndex: 2000 });
+    else { this.tmp = this.ann(p.lat, p.lng, h, 1, { enabled: false, displayPriority: mapkit.Annotation.DisplayPriority.Required }); this.map.addAnnotation(this.tmp); }
   },
-  clearTemp() { if (!this.tmp) return; if (this.kind === 'leaflet') this.tmp.remove(); else this.tmp.map = null; this.tmp = null; },
+  clearTemp() { if (!this.tmp) return; if (this.kind === 'leaflet') this.tmp.remove(); else this.map.removeAnnotation(this.tmp); this.tmp = null; },
   /* punto azul de «estás aquí» */
   setMe(pos) {
     if (!this.map) return;
@@ -626,49 +702,62 @@ const M = {
         this.me = L.marker([pos.lat, pos.lng], { icon: L.divIcon({ html: '<div class="me"></div>', className: '', iconSize: [22, 22], iconAnchor: [11, 11] }), interactive: false, zIndexOffset: 1500 }).addTo(this.map); }
       else { this.me.setLatLng([pos.lat, pos.lng]); this.meAcc.setLatLng([pos.lat, pos.lng]).setRadius(pos.acc); }
     } else {
-      if (!this.me) { this.me = new this.AME({ map: this.map, position: pos, content: this.el('<div class="me"></div>'), zIndex: 1500 });
-        this.meAcc = new google.maps.Circle({ map: this.map, center: pos, radius: pos.acc, strokeOpacity: 0, fillColor: '#1a73e8', fillOpacity: .12, clickable: false }); }
-      else { this.me.position = { lat: pos.lat, lng: pos.lng }; this.meAcc.setCenter({ lat: pos.lat, lng: pos.lng }); this.meAcc.setRadius(pos.acc); }
+      if (!this.me) { this.meAcc = new mapkit.CircleOverlay(mkC(pos.lat, pos.lng), pos.acc || 1, { enabled: false, style: new mapkit.Style({ lineWidth: 0, strokeOpacity: 0, fillColor: '#1a73e8', fillOpacity: .12 }) });
+        this.map.addOverlay(this.meAcc);
+        this.me = this.ann(pos.lat, pos.lng, '<div class="me"></div>', 11, { enabled: false, displayPriority: mapkit.Annotation.DisplayPriority.Required }); this.map.addAnnotation(this.me); }
+      else { this.me.coordinate = mkC(pos.lat, pos.lng); this.meAcc.coordinate = mkC(pos.lat, pos.lng); this.meAcc.radius = pos.acc || 1; }
     }
   },
-  zoom() { return this.map ? this.map.getZoom() : 0; },
-  center() { if (!this.map) return null; if (this.kind === 'leaflet') { const c = this.map.getCenter(); return { lat: c.lat, lng: c.lng }; } const c = this.map.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
+  zoom() { if (!this.map) return 0; if (this.kind === 'leaflet') return this.map.getZoom();
+    const r = this.map.region; return Math.log2(360 * this.size().w / 256 / Math.max(r.span.longitudeDelta, 1e-9)); },
+  center() { if (!this.map) return null; if (this.kind === 'leaflet') { const c = this.map.getCenter(); return { lat: c.lat, lng: c.lng }; } const c = this.map.center; return { lat: c.latitude, lng: c.longitude }; },
   /* [oeste, norte, este, sur] */
-  bounds() { if (!this.map) return null; const b = this.map.getBounds(); if (!b) return null;
-    if (this.kind === 'leaflet') return [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()];
-    const ne = b.getNorthEast(), sw = b.getSouthWest(); return [sw.lng(), ne.lat(), ne.lng(), sw.lat()]; },
+  bounds() { if (!this.map) return null;
+    if (this.kind === 'leaflet') { const b = this.map.getBounds(); return b && [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()]; }
+    const b = this.map.region.toBoundingRegion(); return [b.westLongitude, b.northLatitude, b.eastLongitude, b.southLatitude]; },
   inView(p) { const b = this.bounds(); return b && p.lat != null && p.lng >= b[0] && p.lng <= b[2] && p.lat <= b[1] && p.lat >= b[3]; },
   /* desplaza el centro para que el punto quede en la parte visible (entre la barra de arriba y la hoja de abajo) */
   offsetY() { const top = $('#topbar').getBoundingClientRect().bottom; const bot = Math.min(bsY(UI.state), areaH()); return Math.round(areaH() / 2 - (top + bot) / 2); },
   fly(p, z = 16) {
     if (!this.map || p.lat == null) return; const zz = Math.max(z, this.zoom()), dy = this.offsetY();
     if (this.kind === 'leaflet') { const pt = this.map.project([p.lat, p.lng], zz).add([0, dy]); this.map.flyTo(this.map.unproject(pt, zz), zz, { duration: .8 }); }
-    else { if (this.map.getZoom() < zz) this.map.setZoom(zz); this.map.panTo({ lat: p.lat, lng: p.lng }); if (dy) setTimeout(() => this.map.panBy(0, dy), 350); }
+    else this.map.setRegionAnimated(this.regionFor(p.lat - dy * this.latPerPx(p.lat, zz), p.lng, zz), true);
   },
   panTo(p) {
-    if (!this.map) return; const dy = 0;
-    if (this.kind === 'leaflet') { const z = this.map.getZoom(); this.map.panTo(this.map.unproject(this.map.project([p.lat, p.lng], z).add([0, dy]), z)); }
-    else { this.map.panTo({ lat: p.lat, lng: p.lng }); if (dy) this.map.panBy(0, dy); }
+    if (!this.map) return;
+    if (this.kind === 'leaflet') this.map.panTo([p.lat, p.lng]);
+    else this.map.setCenterAnimated(mkC(p.lat, p.lng), true);
   },
   fit(items) { const pts = items.filter(p => p.lat != null); if (!pts.length) return toast('Aún no hay sitios en el mapa');
     if (pts.length === 1) return this.fly(pts[0], 15);
     const top = $('#topbar').getBoundingClientRect().bottom + 20, bot = areaH() - Math.min(bsY(UI.state), areaH()) + 30;
     if (this.kind === 'leaflet') this.map.fitBounds(pts.map(p => [p.lat, p.lng]), { paddingTopLeft: [30, top], paddingBottomRight: [30, bot], maxZoom: 17 });
-    else { const b = new google.maps.LatLngBounds(); pts.forEach(p => b.extend({ lat: p.lat, lng: p.lng })); this.map.fitBounds(b, { top, bottom: bot, left: 30, right: 30 }); } },
+    else this.fitBox(pts, 30, 17, top, bot); },
   invalidate() { if (this.kind === 'leaflet') this.map?.invalidateSize(); },
   setZona(rings) {
-    if (this.zona) { this.kind === 'leaflet' ? this.zona.remove() : this.zona.setMap(null); this.zona = null; }
+    if (this.zona) { this.kind === 'leaflet' ? this.zona.remove() : this.map.removeOverlay(this.zona); this.zona = null; }
     if (!rings || !this.map) return;
     const c = getComputedStyle(document.documentElement).getPropertyValue('--tom').trim() || '#6b2d36';
     if (this.kind === 'leaflet') this.zona = L.polygon(rings.map(r => [r]), { color: c, weight: 3, opacity: .9, fillColor: c, fillOpacity: .08, interactive: false }).addTo(this.map);
-    else this.zona = new google.maps.Polygon({ paths: rings.map(r => r.map(([lat, lng]) => ({ lat, lng }))), strokeColor: c, strokeWeight: 3, strokeOpacity: .9, fillColor: c, fillOpacity: .08, clickable: false, map: this.map });
+    else { this.zona = new mapkit.PolygonOverlay(rings.map(r => r.map(([lat, lng]) => mkC(lat, lng))), { enabled: false, style: new mapkit.Style({ strokeColor: c, lineWidth: 3, strokeOpacity: .9, fillColor: c, fillOpacity: .08 }) }); this.map.addOverlay(this.zona); }
   },
   fitRings(rings) {
     if (!this.map) return; const pts = rings.flat();
     const top = $('#topbar').getBoundingClientRect().bottom + 20, bot = areaH() - Math.min(bsY(UI.state), areaH()) + 30;
     if (this.kind === 'leaflet') this.map.fitBounds(pts, { paddingTopLeft: [24, top], paddingBottomRight: [24, bot], maxZoom: 16 });
-    else { const b = new google.maps.LatLngBounds(); pts.forEach(([lat, lng]) => b.extend({ lat, lng })); this.map.fitBounds(b, { top, bottom: bot, left: 24, right: 24 }); } },
+    else this.fitBox(pts.map(([lat, lng]) => ({ lat, lng })), 24, 16, top, bot); },
 };
+/* tocar un local del mapa de Apple: se busca ese mismo sitio en Google (búsqueda gratuita, solo el id) para enseñar su ficha */
+async function poiTap(name, lat, lng) {
+  if (gReady()) {
+    try { const { Place } = await google.maps.importLibrary('places');
+      const { places } = await Place.searchByText({ textQuery: name, fields: ['id'], maxResultCount: 1, language: 'es', locationBias: { center: { lat, lng }, radius: 150 } });
+      if (places[0]?.id) return previewG(places[0].id, backFor());
+    } catch (e) { console.warn(e); }
+  }
+  showExt({ source: 'pin', name, lat, lng, address: '' }, backFor());
+  const r = await osmReverse(lat, lng); const a = $('#extAddr'); if (a && r.address) a.textContent = r.address;
+}
 
 /* ============ geocodificación ============ */
 async function osmSearch(q) {
@@ -686,7 +775,7 @@ const barrioOf = a => a ? (a.neighbourhood || a.quarter || a.suburb || a.city_di
 const cityOf = a => a ? (a.city || a.town || a.village || a.municipality || '') : '';
 const GFIELDS_BASIC = ['id', 'displayName', 'formattedAddress', 'location'];
 const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'businessStatus', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'photos', 'primaryTypeDisplayName'];
-const gReady = () => M.kind === 'google' && window.google?.maps;
+const gReady = () => M.gOk && !!window.google?.maps;
 const gsMem = new Map(); // misma búsqueda en la misma zona: no se vuelve a pedir a Google
 async function gSearch(q) {
   const c0 = M.center?.(), mk = norm(q) + '|' + (c0 ? c0.lat.toFixed(2) + ',' + c0.lng.toFixed(2) : '');
@@ -816,7 +905,7 @@ async function gCat(c) {
   const fields = ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'primaryTypeDisplayName', 'priceLevel'];
   /* terraza y reservas son datos más caros en Google: solo se piden con ese filtro puesto */
   if (RF.terr) fields.push('hasOutdoorSeating'); if (RF.res) fields.push('isReservable');
-  const req = { textQuery: c.g.q + (RF.terr ? ' con terraza' : ''), locationRestriction: M.map.getBounds(), maxResultCount: 20, language: 'es', fields };
+  const req = { textQuery: c.g.q + (RF.terr ? ' con terraza' : ''), locationRestriction: (b => ({ west: b[0], north: b[1], east: b[2], south: b[3] }))(M.bounds()), maxResultCount: 20, language: 'es', fields };
   if (c.g.t) req.includedType = c.g.t;
   if (RF.open) req.isOpenNow = true; if (RF.r45) req.minRating = 4.5;
   const { places } = await Place.searchByText(req);
@@ -1456,7 +1545,7 @@ $('#locBtn').onclick = () => { if (Loc.pos) { Loc.watch == null ? Loc.start(true
 /* ============ tipo de mapa ============ */
 function renderLayers() {
   const cur = S.settings.layer || 'std';
-  $('#layers').innerHTML = `<h4>Tipo de mapa</h4><div class="lopts">${LAYERS.map(l => `<button class="lopt${cur === l.k ? ' on' : ''}" data-layer="${l.k}"><span class="lthumb ${l.k}"></span>${l.label}</button>`).join('')}</div>`;
+  $('#layers').innerHTML = `<h4>Tipo de mapa</h4><div class="lopts">${mapLayers().map(l => `<button class="lopt${cur === l.k ? ' on' : ''}" data-layer="${l.k}"><span class="lthumb ${l.k}"></span>${l.label}</button>`).join('')}</div>`;
 }
 function closeLayers() { $('#layers').hidden = true; $('#layerBtn').setAttribute('aria-expanded', 'false'); }
 $('#layerBtn').onclick = () => { const el = $('#layers'); if (!el.hidden) return closeLayers(); closeRf(); renderLayers(); el.hidden = false; $('#layerBtn').setAttribute('aria-expanded', 'true'); };
@@ -1855,7 +1944,7 @@ function openLists() {
 }
 function openGoogle() {
   openDlg(`<form class="pad form" id="gform"><div class="row" style="justify-content:space-between"><h2>Conectar Google Maps</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">${ico.x}</button></div>
-    <p class="muted" style="margin:0">Con tu clave de Google, el mapa base pasa a ser Google Maps y al añadir un sitio se traen su valoración, horario, web, teléfono, fotos y el enlace a su ficha. Sin clave, la app usa OpenStreetMap.</p>
+    <p class="muted" style="margin:0">Con tu clave de Google, al añadir un sitio se traen su valoración, horario, web, teléfono, fotos y el enlace a su ficha. El mapa de fondo es Apple Maps (o OpenStreetMap si Apple no carga), así que Google no cobra por ver el mapa.</p>
     <div class="fl"><label for="gk">Clave de API de Google Maps</label><input class="inp" id="gk" value="${esc(S.settings.gkey)}" placeholder="AIza…" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
     <div class="note">Pasos: en <a href="https://console.cloud.google.com/google/maps-apis/start" target="_blank" rel="noopener">Google Cloud</a> crea un proyecto, activa <b>Maps JavaScript API</b> y <b>Places API (New)</b>, crea una clave y restríngela a esta web (referentes HTTP) y a esas dos APIs. Google da un uso gratuito mensual que de sobra cubre un uso personal.</div>
     <div class="actions">${S.settings.gkey ? '<button type="button" class="btn danger" id="gdel">Quitar clave</button>' : ''}<button class="btn pri">Guardar y recargar</button></div></form>`);
