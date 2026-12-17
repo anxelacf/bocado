@@ -486,41 +486,14 @@ function renderList() {
     <div class="tags">${p.closed ? '<span class="tag x">Cerrado</span>' : ''}<span class="tag ${({ fav: 'f', ido: 'd', quiero: 'q' })[estOf(p)]}">${estLabel(p)}</span>${p.tipos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${p.momentos.slice(0, 2).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div></button>`).join('');
   hydrate($('#list')); gThumbs($('#list'));
 }
-/* miniatura de la lista: siempre la foto principal de Google; la propia solo si Google no tiene */
+/* miniatura de la lista: tu foto o, si no hay, la inicial (las fotos de Google se cobran: ya no se piden) */
 function thumbHtml(p) {
-  const id = p.g?.placeId, gu = gthCached(id), own = p.photos[0];
-  const attrs = (id ? ` data-gth="${esc(id)}"` : '') + (gu ? ` data-gok="1" style="background-image:url('${esc(gu)}')"` : own ? ` data-img="${own}"` : '');
-  return `<div class="thumb"${attrs}>${gu || own ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>`;
+  const own = p.photos[0];
+  return `<div class="thumb"${own ? ` data-img="${own}"` : ''}>${own ? '' : esc(p.name.slice(0, 1).toUpperCase())}</div>`;
 }
-/* miniatura de la lista: foto principal de Google (se guarda unos dias en el movil) */
-const GTH_KEY = 'mapetito.gfotos', GTH_MS = 10 * 864e5;
-let GTH = {}; try { GTH = JSON.parse(localStorage.getItem(GTH_KEY) || '{}'); } catch (e) { GTH = {}; }
-const gthCached = id => { const x = id && GTH[id]; return (x && x.u && Date.now() - x.t < GTH_MS) ? x.u : (id && gGet(id)?.photoUris?.[0]) || ''; };
-const gthQ = [], gthWait = new Set(); let gthRun = 0, gthIO = null;
-async function gthFetch(id) {
-  const { Place } = await google.maps.importLibrary('places');
-  const p = new Place({ id }); await p.fetchFields({ fields: ['photos'] });
-  return p.photos?.[0]?.getURI({ maxWidth: 240 }) || '';
-}
-function gthPump() {
-  while (gthRun < 3 && gthQ.length) {
-    const id = gthQ.shift(); gthRun++;
-    gthFetch(id).then(u => {
-      GTH[id] = { u, t: Date.now() }; try { localStorage.setItem(GTH_KEY, JSON.stringify(GTH)); } catch (e) {}
-      if (u) for (const el of $$(`[data-gth="${CSS.escape(id)}"]`)) { el.dataset.gok = '1'; el.style.backgroundImage = `url("${u}")`; el.textContent = ''; }
-    }).catch(e => console.warn('foto', e)).finally(() => { gthWait.delete(id); gthRun--; gthPump(); });
-  }
-}
-function gthWant(el) {
-  const id = el.dataset.gth; if (!id || gthWait.has(id)) return;
-  const x = GTH[id]; if (x && Date.now() - x.t < (x.u ? GTH_MS : 864e5)) return;
-  gthWait.add(id); gthQ.push(id); gthPump();
-}
-function gThumbs(root) {
-  if (!gReady() || !root) return;
-  if (!gthIO && 'IntersectionObserver' in window) gthIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { gthIO.unobserve(e.target); gthWant(e.target); } }), { rootMargin: '200px' });
-  for (const el of $$('[data-gth]', root)) { if (gthIO) gthIO.observe(el); else gthWant(el); }
-}
+/* fotos de Google: desactivadas (Google cobra cada foto). Se borra la caché antigua de miniaturas */
+try { localStorage.removeItem('mapetito.gfotos'); } catch (e) {}
+function gThumbs() {}
 function renderAll() { if (UI.view === 'saved') { renderQuick(); renderList(); } renderFilters(); M.setMarkers(filtered()); }
 
 /* ============ mapa: Apple Maps (MapKit JS) o, si no hay token, Leaflet (Esri / OpenStreetMap) ============ */
@@ -774,7 +747,7 @@ async function osmReverse(lat, lng) {
 const barrioOf = a => a ? (a.neighbourhood || a.quarter || a.suburb || a.city_district || a.village || a.town || '') : '';
 const cityOf = a => a ? (a.city || a.town || a.village || a.municipality || '') : '';
 const GFIELDS_BASIC = ['id', 'displayName', 'formattedAddress', 'location'];
-const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'businessStatus', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'photos', 'primaryTypeDisplayName'];
+const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'businessStatus', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'primaryTypeDisplayName'];
 const gReady = () => M.gOk && !!window.google?.maps;
 const gsMem = new Map(); // misma búsqueda en la misma zona: no se vuelve a pedir a Google
 async function gSearch(q) {
@@ -798,7 +771,7 @@ function gdetSave() {
   const ks = Object.keys(GDET); if (ks.length > GDET_MAX) ks.sort((a, b) => GDET[a].t - GDET[b].t).slice(0, ks.length - GDET_MAX).forEach(k => delete GDET[k]);
   try { localStorage.setItem(GDET_KEY, JSON.stringify(GDET)); } catch (e) { GDET = {}; try { localStorage.removeItem(GDET_KEY); } catch (e2) {} }
 }
-function gGet(id) { if (!id) return null; if (gCache.has(id)) return gCache.get(id); const x = GDET[id]; if (x && Date.now() - x.t < GDET_MS) { gCache.set(id, x.d); return x.d; } return null; }
+function gGet(id) { if (!id) return null; if (gCache.has(id)) return gCache.get(id); const x = GDET[id]; if (x && Date.now() - x.t < GDET_MS) { if (x.d) x.d.photoUris = []; gCache.set(id, x.d); return x.d; } return null; }
 function gForget(id) { gCache.delete(id); if (GDET[id]) { delete GDET[id]; gdetSave(); } }
 /* etiquetas de Mapetito a partir de los datos de Google */
 const GFIELDS_MORE2 = ['servesVegetarianFood', 'isGoodForWatchingSports', 'accessibilityOptions', 'parkingOptions', 'types', 'primaryType'];
@@ -842,7 +815,7 @@ async function gDetails(id) {
     precio: PRICE[p.priceLevel] || 0, type: p.primaryTypeDisplayName || '',
     g: { placeId: p.id, rating: p.rating ?? null, count: p.userRatingCount ?? 0, uri: p.googleMapsURI || '', hours: hours?.weekdayDescriptions || [],
       periods: (hours?.periods || []).map(x => ({ open: x.open && { day: x.open.day, hour: x.open.hour, minute: x.open.minute }, close: x.close && { day: x.close.day, hour: x.close.hour, minute: x.close.minute } })), reservable: p.isReservable === true, updated: Date.now() },
-    photoUris: (p.photos || []).slice(0, 6).map(ph => ph.getURI({ maxWidth: 1200 })),
+    photoUris: [], // sin fotos de Google: se cobran
     tags: gTags(p), reservable: p.isReservable === true, closed: p.businessStatus === 'CLOSED_PERMANENTLY',
     reviews: (p.reviews || []).map(r => ({ a: r.authorAttribution?.displayName || '', ap: r.authorAttribution?.photoURI || '', r: r.rating || 0, t: r.text || '', d: r.publishTime ? +new Date(r.publishTime) : 0, rel: r.relativePublishTimeDescription || '' })),
     links: { reviews: p.googleMapsLinks?.reviewsURI || '', dir: p.googleMapsLinks?.directionsURI || '', photos: p.googleMapsLinks?.photosURI || '' },
