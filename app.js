@@ -516,7 +516,7 @@ const M = {
   kind: 'leaflet', map: null, layer: null, resLayer: null, tiles: [], markers: new Map(), resMarkers: [], pickCb: null, last: [], me: null, meAcc: null, tmp: null, gOk: false,
   async init() {
     const v = S.settings.view || { lat: 40.4168, lng: -3.7038, z: 6 };
-    if (aToken()) { try { await this.initApple(v); this.loadGPlaces(); return; } catch (e) { console.warn(e); toast('No se pudo cargar Apple Maps. Uso el mapa básico.'); } }
+    if (aToken()) { try { await this.initApple(v); return; } catch (e) { console.warn(e); toast('No se pudo cargar Apple Maps. Uso el mapa básico.'); } }
     this.kind = 'leaflet';
     const map = this.map = L.map('map', { zoomControl: false, attributionControl: false }).setView([v.lat, v.lng], v.z);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
@@ -720,8 +720,59 @@ const M = {
     if (this.kind === 'leaflet') this.map.fitBounds(pts, { paddingTopLeft: [24, top], paddingBottomRight: [24, bot], maxZoom: 16 });
     else this.fitBox(pts.map(([lat, lng]) => ({ lat, lng })), 24, 16, top, bot); },
 };
+/* ============ datos de Apple Maps (gratis): búsqueda, sitios de la zona y ficha de Apple ============ */
+const aOk = () => M.kind === 'apple' && !!window.mapkit?.Search;
+const A_PL = new Map(); // id de Apple -> Place (esta sesión)
+const A_CAT = { Restaurant: 'Restaurante', Cafe: 'Cafetería', Bakery: 'Panadería', Nightlife: 'Bar', Brewery: 'Cervecería', Winery: 'Bodega', Distillery: 'Destilería', FoodMarket: 'Mercado', Store: 'Tienda', Hotel: 'Hotel' };
+const aRegion = () => M.map.region;
+function aRun(q, region) {
+  return new Promise((ok, ko) => {
+    const s = new mapkit.Search({ language: 'es', region, getsUserLocation: false });
+    s.search(q, (e, d) => e ? ko(e) : ok(d?.places || []), { region });
+  });
+}
+const aOne = p => { if (p.id) A_PL.set(p.id, p);
+  return { source: 'apple', aid: p.id || '', name: p.name || '', address: p.formattedAddress || '', lat: p.coordinate.latitude, lng: p.coordinate.longitude,
+    barrio: p.subLocality || p.dependentLocalities?.[0] || '', city: p.locality || '', web: (p.urls || [])[0] || '', phone: p.telephone || '', type: A_CAT[p.pointOfInterestCategory] || '', tipos: [] }; };
+async function aSearch(q) { return (await aRun(q, aRegion())).filter(p => p.coordinate).slice(0, 10).map(aOne); }
+async function aCat(c) {
+  if (RF.terr) return osmCat(c); // las terrazas solo vienen en OpenStreetMap
+  const b = M.bounds(), seen = new Set(), out = [];
+  for (const q of [c.a || c.g.q]) for (const p of await aRun(q, aRegion())) {
+    if (!p.coordinate || seen.has(p.id || p.name)) continue; seen.add(p.id || p.name);
+    const r = aOne(p); if (r.lng < b[0] || r.lng > b[2] || r.lat > b[1] || r.lat < b[3]) continue;
+    out.push(Object.assign(r, { id: 'a:' + (p.id || p.name + r.lat), type: r.type || c.one }));
+  }
+  return out;
+}
+/* el mismo sitio en Apple Maps a partir de nombre y coordenadas */
+async function aFind(name, lat, lng) {
+  const reg = new mapkit.CoordinateRegion(mkC(lat, lng), new mapkit.CoordinateSpan(0.01, 0.01));
+  const rs = (await aRun(name, reg)).filter(p => p.coordinate).map(aOne).filter(r => near(r, { lat, lng }, 250));
+  return rs.find(r => sameName(r.name, name)) || rs[0] || null;
+}
+/* buscar: Google si está, si no Apple, y si falla OpenStreetMap */
+const dataSearch = q => aOk() ? aSearch(q).catch(e => { console.warn('Apple', e); return osmSearch(q); }) : osmSearch(q);
+const dataCat = c => aOk() ? aCat(c).catch(e => { console.warn('Apple', e); return osmCat(c); }) : osmCat(c);
+/* ficha de Apple Maps (horario, teléfono, web, fotos y valoraciones de Apple) dentro de la ficha */
+async function aMount(aid, name, lat, lng, onId) {
+  const el = $('#aDetail'); if (!el || !aOk() || !mapkit.PlaceDetail) return;
+  try {
+    let place = aid && A_PL.get(aid);
+    if (!place && aid && mapkit.PlaceLookup) place = await new mapkit.PlaceLookup().getPlace(aid).catch(() => null);
+    if (!place && name && lat != null) { const r = await aFind(name, lat, lng); if (r?.aid) { place = A_PL.get(r.aid); onId?.(r.aid); } }
+    if (!place || $('#aDetail') !== el) return;
+    el.hidden = false;
+    new mapkit.PlaceDetail(el, place, { displaysMap: false, colorScheme: mapkit.PlaceDetail.ColorSchemes?.Adaptive || (darkMQ.matches ? 'dark' : 'light') });
+  } catch (e) { console.warn('Ficha de Apple', e); }
+}
+async function previewA(r, back) {
+  const mine = findSaved(r); if (mine) return openDetail(mine.id, back);
+  showExt(Object.assign({ source: 'apple' }, r), back);
+}
 /* tocar un local del mapa de Apple: se busca ese mismo sitio en Google (búsqueda gratuita, solo el id) para enseñar su ficha */
 async function poiTap(name, lat, lng) {
+  if (aOk()) { try { const r = await aFind(name, lat, lng); if (r) return previewA(r, backFor()); } catch (e) { console.warn(e); } }
   if (gReady()) {
     try { const { Place } = await google.maps.importLibrary('places');
       const { places } = await Place.searchByText({ textQuery: name, fields: ['id'], maxResultCount: 1, language: 'es', locationBias: { center: { lat, lng }, radius: 150 } });
@@ -912,7 +963,7 @@ async function catSearch(k) {
   if (M.zoom() < 12) return toast('Acerca un poco más el mapa para buscar en esa zona');
   UI.cat = k; renderCats(); $('#areaBtn').hidden = true; const seq = ++UI.catSeq;
   UI.res = { cat: c, items: null }; M.setResults([], c); setTab('explore'); showResults(UI.view === 'results' && UI.state !== 'hidden' ? UI.state : 'peek', UI.view === 'results');
-  let items; try { items = await viaG(() => gCat(c), () => osmCat(c)); } catch (e) { console.warn(e); items = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  let items; try { items = await viaG(() => gCat(c), () => dataCat(c)); } catch (e) { console.warn(e); items = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== UI.catSeq) return;
   items.forEach(r => { r.saved = findSaved(r)?.id || null; });
   UI.res.items = items; UI.resCenter = M.center(); UI.resZoom = M.zoom();
@@ -1304,7 +1355,7 @@ function sharedBanner(raw) {
 
 /* --- vista: sitio que aún no está guardado (Google, OpenStreetMap o punto marcado) --- */
 function showExt(d, back) {
-  const mine = d.gid ? S.places.find(p => p.g?.placeId === d.gid) : d.source === 'osm' ? findSaved(d) : null;
+  const mine = d.gid ? S.places.find(p => p.g?.placeId === d.gid) : (d.source === 'osm' || d.source === 'apple') ? findSaved(d) : null;
   if (mine) return openDetail(mine.id, back);
   leaveView(); UI.view = 'ext'; UI.ext = d; UI.back = back || null; UI.pid = null;
   if (selId) { selId = null; M.setMarkers(M.last); }
@@ -1318,9 +1369,11 @@ function showExt(d, back) {
     <p class="muted" style="margin:0" id="extAddr">${esc(d.address || (d.source === 'pin' ? 'Buscando la dirección…' : ''))}</p>
     ${d.g?.hours?.length ? `<details><summary>Horario</summary><ul>${d.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : d.hours ? `<p class="muted" style="margin:0">Horario: ${esc(d.hours)}</p>` : ''}
     ${actionsHtml(c)}
-    ${d.photoUris?.length ? gGal(d.photoUris) : ''}</div>`, 'half');
+    ${d.photoUris?.length ? gGal(d.photoUris) : ''}
+    ${aOk() && d.source !== 'pin' ? '<div id="aDetail" class="apd" hidden></div>' : ''}</div>`, 'half');
   checkBooking(d.web);
   M.setTemp(d); M.fly(d, 16);
+  if (aOk() && d.source !== 'pin') aMount(d.aid, d.name, d.lat, d.lng, id => { d.aid = id; });
 }
 bs.addEventListener('click', e => {
   if (UI.view !== 'ext') return;
@@ -1328,7 +1381,7 @@ bs.addEventListener('click', e => {
   if (!e.target.closest('[data-ext="save"]')) return; const d = UI.ext;
   let pre;
   if (d.g) { pre = { name: d.name }; applyG(pre, d, true); if (d.tags) Object.assign(pre, { locales: d.tags.locales || [], gLoc: 1, tipos: d.tags.tipos, extras: d.tags.extras, momentos: d.tags.momentos, planes: d.tags.planes }); }
-  else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || '') };
+  else pre = { name: d.source === 'pin' ? '' : d.name, address: d.address || '', lat: d.lat, lng: d.lng, barrio: d.barrio || '', city: d.city || '', web: d.web || '', phone: d.phone || '', tipos: (d.tipos || []).filter(t => allTipos().includes(t)), ig: igHandle(d.ig || ''), aid: d.aid || '' };
   if (!pre.locales?.length && UI.res?.cat) pre.locales = [UI.res.cat.one];
   openForm(null, pre);
 });
@@ -1423,7 +1476,7 @@ function renderSugg(loading) {
   const mine = S.places.filter(p => norm([p.name, p.address, p.barrio, p.tipos.join(' ')].join(' ')).includes(nq)).slice(0, 5);
   const ext = UI.sres;
   box.innerHTML = (mine.length ? `<h4>Mis sitios</h4>` + mine.map(p => `<button class="sg" data-sp="${p.id}"><span class="sdot" style="background:${colOf(p)}"></span><span><b>${esc(p.name)}</b><small>${esc(p.barrio || p.address || '')}</small></span></button>`).join('') : '')
-    + `<h4>${gReady() ? 'En Google Maps' : 'En el mapa'}</h4>`
+    + `<h4>${gReady() ? 'En Google Maps' : aOk() ? 'En Apple Maps' : 'En el mapa'}</h4>`
     + (loading ? '<p class="muted sgp">Buscando…</p>' : ext ? (ext.length ? ext.map((r, i) => `<button class="sg" data-sr="${i}">${ico.g}<span><b>${esc(r.name)}</b><small>${esc(r.address || '')}</small></span></button>`).join('') : '<p class="muted sgp">Sin resultados. Prueba con nombre y ciudad.</p>')
       : `<button class="sg" data-sgo>${ico.search}<span><b>Buscar «${esc(q)}»</b><small>Cerca de la zona del mapa</small></span></button>`)
     + `<button class="sg" data-sadd>${ico.plus}<span><b>Añadir «${esc(q)}» a mano</b><small>Y márcalo tú en el mapa</small></span></button>`;
@@ -1431,7 +1484,7 @@ function renderSugg(loading) {
 }
 async function extSearch(auto) {
   const q = qEl.value.trim(); if (!q) return; if (auto !== true) histAdd({ t: 'q', q }); const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
-  let r = []; try { r = await viaG(() => gSearch(q), () => osmSearch(q)); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  let r = []; try { r = await viaG(() => gSearch(q), () => dataSearch(q)); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== sSeq) return; UI.sres = r; renderSugg();
 }
 qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 3) sTimer = setTimeout(() => extSearch(true), 800); });
@@ -1470,13 +1523,13 @@ $('#sugg').addEventListener('click', e => {
     histAdd(Object.assign({}, h)); qEl.value = ''; $('#qClear').hidden = true; UI.sres = null; qEl.blur(); $('#sugg').hidden = true; setTab('explore');
     if (h.t === 'p') return openDetail(h.id, backFor());
     if (h.gid && gReady()) return previewG(h.gid, backFor());
-    return showExt({ source: 'osm', type: '', name: h.name, address: h.address, lat: h.lat, lng: h.lng }, backFor()); }
+    return showExt({ source: h.aid ? 'apple' : 'osm', aid: h.aid || '', type: '', name: h.name, address: h.address, lat: h.lat, lng: h.lng }, backFor()); }
   if (b.dataset.sgo !== undefined) return extSearch();
   const q = qEl.value.trim(); qEl.blur(); $('#sugg').hidden = true; setTab('explore');
   /* al abrir un sitio de la búsqueda, el buscador se vacía solo */
   if (b.dataset.sp || b.dataset.sr) { qEl.value = ''; $('#qClear').hidden = true; }
   if (b.dataset.sp) { histAdd({ t: 'p', id: b.dataset.sp }); openDetail(b.dataset.sp, backFor()); }
-  else if (b.dataset.sr) { const r = UI.sres[+b.dataset.sr]; histAdd({ t: r.gid ? 'g' : 'o', gid: r.gid || '', name: r.name, address: r.address || '', lat: r.lat, lng: r.lng }); r.gid ? previewG(r.gid, backFor()) : showExt(Object.assign({ source: 'osm', type: '' }, r), backFor()); }
+  else if (b.dataset.sr) { const r = UI.sres[+b.dataset.sr]; histAdd({ t: r.gid ? 'g' : 'o', gid: r.gid || '', aid: r.aid || '', name: r.name, address: r.address || '', lat: r.lat, lng: r.lng }); r.gid ? previewG(r.gid, backFor()) : r.aid ? previewA(r, backFor()) : showExt(Object.assign({ source: 'osm', type: '' }, r), backFor()); }
   else if (b.dataset.sadd !== undefined) openForm(null, { name: q });
 });
 $('#cats').addEventListener('click', e => { const b = e.target.closest('[data-cat]'); if (!b) return;
@@ -1624,6 +1677,7 @@ function openDetail(id, back) {
     ${actionsHtml(c)}
     ${p.g ? `<div class="item"><div class="ginfo">${p.g.rating ? `<span class="gr">★ ${String(p.g.rating).replace('.', ',')}</span><span class="muted">${p.g.count} reseñas en Google</span>` : ''}${open === true ? '<span class="open">Abierto ahora</span>' : open === false ? '<span class="closed">Cerrado ahora</span>' : ''}</div>
       ${p.g.hours?.length ? `<details><summary>Horario</summary><ul>${p.g.hours.map(h => `<li>${esc(h)}</li>`).join('')}</ul></details>` : ''}</div>` : gReady() ? `<button class="btn ghost" data-act="glink">${ico.g} Vincular con Google Maps</button>` : ''}
+    ${aOk() && p.lat != null ? '<div id="aDetail" class="apd" hidden></div>' : ''}
   </div>
   ${gph.length > (p.photos[0] ? 0 : 1) ? `<div class="sec"><div class="sec-h"><h3>Fotos de Google</h3></div>${gGal(gph)}</div>` : ''}
   <div class="sec"><div class="sec-h"><h3>Mis fotos</h3></div>${gal(p.photos, 'photos')}</div>
@@ -1643,6 +1697,7 @@ function openDetail(id, back) {
   <div class="delwrap"><button class="btn danger" data-act="del">Borrar este sitio</button></div></div>`, same ? UI.state : 'half', same);
   if (!same) M.fly(p);
   checkBooking(p.web); fillIg(p); autoLink(p);
+  if (aOk() && p.lat != null) aMount(p.aid, p.name, p.lat, p.lng, id => { const q = byId(p.id); if (q && !q.aid) { q.aid = id; save(); } });
   if (p.g?.placeId && gReady() && !gd) gDetails(p.g.placeId).then(d => { if (p.g && !p.g.updated) { applyG(p, d, false); save(); renderAll(); }
     if (d.closed !== !!p.closed) { p.closed = d.closed; save(); renderAll(); }
     if (p.g && d.reservable !== p.g.reservable) { p.g.reservable = d.reservable; save(); }
@@ -1840,7 +1895,7 @@ function syncForm() {
 async function doSearch() {
   syncForm(); const q = $('#fs').value.trim(); if (!q) return;
   $('#fres').innerHTML = '<p class="muted">Buscando…</p>';
-  try { D._results = await viaG(() => gSearch(q), () => osmSearch(q)); } catch (e) { D._results = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  try { D._results = await viaG(() => gSearch(q), () => dataSearch(q)); } catch (e) { D._results = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   const keep = q; drawForm(); $('#fs').value = keep;
 }
 async function fillReverse() { if (D.address && D.barrio) return; const r = await osmReverse(D.lat, D.lng); syncForm(); for (const k of ['address', 'barrio', 'city']) if (!D[k] && r[k]) D[k] = r[k]; if ($('#pform')) { $('#fa').value = D.address; $('#fb').value = D.barrio; $('#fc').value = D.city; } }
