@@ -726,7 +726,7 @@ async function poiTap(name, lat, lng) {
     try { const { Place } = await google.maps.importLibrary('places');
       const { places } = await Place.searchByText({ textQuery: name, fields: ['id'], maxResultCount: 1, language: 'es', locationBias: { center: { lat, lng }, radius: 150 } });
       if (places[0]?.id) return previewG(places[0].id, backFor());
-    } catch (e) { console.warn(e); }
+    } catch (e) { console.warn(e); if (gDenied(e)) M.gDown = true; }
   }
   showExt({ source: 'pin', name, lat, lng, address: '' }, backFor());
   const r = await osmReverse(lat, lng); const a = $('#extAddr'); if (a && r.address) a.textContent = r.address;
@@ -748,7 +748,13 @@ const barrioOf = a => a ? (a.neighbourhood || a.quarter || a.suburb || a.city_di
 const cityOf = a => a ? (a.city || a.town || a.village || a.municipality || '') : '';
 const GFIELDS_BASIC = ['id', 'displayName', 'formattedAddress', 'location'];
 const GFIELDS_FULL = ['id', 'displayName', 'formattedAddress', 'location', 'businessStatus', 'addressComponents', 'rating', 'userRatingCount', 'googleMapsURI', 'websiteURI', 'nationalPhoneNumber', 'regularOpeningHours', 'priceLevel', 'primaryTypeDisplayName'];
-const gReady = () => M.gOk && !!window.google?.maps;
+const gReady = () => M.gOk && !M.gDown && !!window.google?.maps;
+/* si Google rechaza la clave (API desactivada, facturación…), se deja de usar en esta sesión y se busca en OpenStreetMap */
+const gDenied = e => /PERMISSION_DENIED|REQUEST_DENIED|API_KEY|BILLING|OVER_QUERY|RESOURCE_EXHAUSTED/i.test(String(e?.message || e));
+async function viaG(gf, osmf) {
+  if (gReady()) { try { return await gf(); } catch (e) { if (!gDenied(e)) throw e; console.warn('Google rechaza la clave', e); M.gDown = true; toast('Google Maps no responde: busco en OpenStreetMap'); } }
+  return osmf();
+}
 const gsMem = new Map(); // misma búsqueda en la misma zona: no se vuelve a pedir a Google
 async function gSearch(q) {
   const c0 = M.center?.(), mk = norm(q) + '|' + (c0 ? c0.lat.toFixed(2) + ',' + c0.lng.toFixed(2) : '');
@@ -906,7 +912,7 @@ async function catSearch(k) {
   if (M.zoom() < 12) return toast('Acerca un poco más el mapa para buscar en esa zona');
   UI.cat = k; renderCats(); $('#areaBtn').hidden = true; const seq = ++UI.catSeq;
   UI.res = { cat: c, items: null }; M.setResults([], c); setTab('explore'); showResults(UI.view === 'results' && UI.state !== 'hidden' ? UI.state : 'peek', UI.view === 'results');
-  let items; try { items = gReady() ? await gCat(c) : await osmCat(c); } catch (e) { console.warn(e); items = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  let items; try { items = await viaG(() => gCat(c), () => osmCat(c)); } catch (e) { console.warn(e); items = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== UI.catSeq) return;
   items.forEach(r => { r.saved = findSaved(r)?.id || null; });
   UI.res.items = items; UI.resCenter = M.center(); UI.resZoom = M.zoom();
@@ -1330,7 +1336,7 @@ async function previewG(placeId, back) {
   const mine = S.places.find(p => p.g?.placeId === placeId); if (mine) return openDetail(mine.id, back);
   leaveView(); UI.view = 'ext'; UI.back = back || null; UI.ext = null;
   bsShow(headRow('Cargando…', 'Datos de Google'), '<p class="muted pad">Cargando datos de Google…</p>', 'half');
-  let d; try { d = await gDetails(placeId); } catch (e) { bsClose(); return toast('No se pudieron cargar los datos de Google'); }
+  let d; try { d = await gDetails(placeId); } catch (e) { if (gDenied(e)) M.gDown = true; bsClose(); return toast(gDenied(e) ? 'Google Maps no da datos ahora mismo (revisa la clave en Google Cloud)' : 'No se pudieron cargar los datos de Google'); }
   showExt(Object.assign(d, { gid: placeId, source: 'g' }), back);
 }
 /* tocar el mapa: pliega la hoja; mantener pulsado: marca un punto */
@@ -1425,7 +1431,7 @@ function renderSugg(loading) {
 }
 async function extSearch(auto) {
   const q = qEl.value.trim(); if (!q) return; if (auto !== true) histAdd({ t: 'q', q }); const seq = ++sSeq; clearTimeout(sTimer); renderSugg(true);
-  let r = []; try { r = gReady() ? await gSearch(q) : await osmSearch(q); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  let r = []; try { r = await viaG(() => gSearch(q), () => osmSearch(q)); } catch (e) { toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   if (seq !== sSeq) return; UI.sres = r; renderSugg();
 }
 qEl.addEventListener('input', () => { UI.sres = null; sSeq++; renderSugg(); clearTimeout(sTimer); if (gReady() && qEl.value.trim().length > 3) sTimer = setTimeout(() => extSearch(true), 800); });
@@ -1834,7 +1840,7 @@ function syncForm() {
 async function doSearch() {
   syncForm(); const q = $('#fs').value.trim(); if (!q) return;
   $('#fres').innerHTML = '<p class="muted">Buscando…</p>';
-  try { D._results = gReady() ? await gSearch(q) : await osmSearch(q); } catch (e) { D._results = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
+  try { D._results = await viaG(() => gSearch(q), () => osmSearch(q)); } catch (e) { D._results = []; toast('No se pudo buscar ahora. ¿Hay conexión?'); }
   const keep = q; drawForm(); $('#fs').value = keep;
 }
 async function fillReverse() { if (D.address && D.barrio) return; const r = await osmReverse(D.lat, D.lng); syncForm(); for (const k of ['address', 'barrio', 'city']) if (!D[k] && r[k]) D[k] = r[k]; if ($('#pform')) { $('#fa').value = D.address; $('#fb').value = D.barrio; $('#fc').value = D.city; } }
